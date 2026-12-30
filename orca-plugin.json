@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 2,
+  "id": "cosmic-horizon-theme",
+  "name": "Cosmic Horizon",
+  "version": "1.1.0",
+  "execution": "data",
+  "description": "Cosmic Horizon dark, light, and emerald executing themes for Orca with seamless looping Gargantua black-hole video wallpapers and matching ANSI terminal palettes. 引力视界深浅成对及翡翠跃迁星际主题，内置无缝循环黑洞视频背景与配套终端色板。",
+  "author": {
+    "name": "lgz987031",
+    "url": "https://github.com/lgz987031"
+  },
+  "repository": "https://github.com/lgz987031/orca-cosmic-horizon-theme",
+  "homepage": "https://github.com/lgz987031/orca-cosmic-horizon-theme",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.webp",
+    "alt": "Cosmic Horizon dark gravitational-lensing black hole and stardust background theme preview"
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-dark.webp",
+      "alt": "Cosmic Horizon Dark running in Orca with the full-window looping black-hole wallpaper and aurora glass chat composer",
+      "caption": "Cosmic Horizon Dark with optional full-window launcher",
+      "theme": "dark"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.254"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "cosmic-horizon-dark",
+        "title": "Cosmic Horizon Dark",
+        "path": "themes/cosmic-dark.json"
+      },
+      {
+        "id": "cosmic-horizon-light",
+        "title": "Cosmic Horizon Light",
+        "path": "themes/cosmic-light.json"
+      },
+      {
+        "id": "cosmic-horizon-executing-dark",
+        "title": "Cosmic Horizon · Executing (Dark)",
+        "path": "themes/cosmic-dark-executing.json"
+      }
+    ],
+    "terminalThemes": [
+      {
+        "id": "cosmic-horizon-dark",
+        "title": "Cosmic Horizon Dark",
+        "path": "terminal/cosmic-dark.json"
+      },
+      {
+        "id": "cosmic-horizon-light",
+        "title": "Cosmic Horizon Light",
+        "path": "terminal/cosmic-light.json"
+      },
+      {
+        "id": "cosmic-horizon-executing-dark",
+        "title": "Cosmic Horizon · Executing (Dark)",
+        "path": "terminal/cosmic-dark-executing.json"
+      }
+    ]
+  }
+}
