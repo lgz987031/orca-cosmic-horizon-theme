@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "id": "cosmic-horizon-theme",
   "name": "Cosmic Horizon",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "execution": "data",
-  "description": "Cosmic Horizon dark, light, and emerald executing themes for Orca with seamless looping Gargantua black-hole video wallpapers and matching ANSI terminal palettes. 引力视界深浅成对及翡翠跃迁星际主题，内置无缝循环黑洞视频背景与配套终端色板。",
+  "description": "Cosmic Horizon dark, light, and emerald themes with looping Gargantua black-hole video wallpapers & terminal palettes, plus bundled macOS full-window launcher source (no git clone needed; see README for live GIF previews & one-line build). 引力视界星际循环视频主题，内置 macOS 全窗透明启动器源码（商城安装后免 clone 一行构建，动图效果见 README）。",
   "author": {
     "name": "lgz987031",
     "url": "https://github.com/lgz987031"

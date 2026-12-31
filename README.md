@@ -4,6 +4,10 @@
 
 ![Cosmic Horizon Preview](images/screenshot-dark.webp)
 
+| Cosmic Horizon Dark (Live Loop) | Cosmic Horizon · Executing (Live Loop) |
+| :---: | :---: |
+| ![Cosmic Horizon Dark Animation](images/preview-dark.gif) | ![Cosmic Horizon Executing Animation](images/preview-executing.gif) |
+
 ---
 
 ## English
@@ -29,7 +33,16 @@ It also includes an **optional, non-invasive macOS launcher** (`launcher/`, pure
 
 ### Optional: Full-Window Transparent Mode (macOS)
 
-> **Note:** Installing the theme plugin from the Orca Plugin Directory loads the themes and looping video backgrounds only. To remove Orca's built-in 80% chat veil and extend the wallpaper across sidebars, settings, kanban, and editors, build the optional local launcher from source:
+> **Note:** Installing from the Orca Plugin Directory loads the themes and looping video backgrounds automatically (content-only `data` plugins never run install hooks). The `launcher/` source files are **already bundled into your local Orca plugin folder**, so you **do not need to `git clone`** — just run one command after installing the plugin:
+
+**Option 1 — One-line build directly from your installed Orca plugin (No `git clone` needed):**
+
+```bash
+P="$HOME/Library/Application Support/orca/plugins/lgz987031.cosmic-horizon-theme"
+node "$P/$(cat "$P/current")/launcher/buildAppBundle.mjs"
+```
+
+**Option 2 — Or build from a cloned repository:**
 
 ```bash
 git clone https://github.com/lgz987031/orca-cosmic-horizon-theme.git
@@ -139,7 +152,16 @@ Press **`Cmd+Shift+G`** (or click **`✦`** on the bottom status bar) to tune ev
 
 ### 可选增强：macOS 全窗无蒙层透明模式
 
-> **说明**：从 Orca 插件广场直接安装仅加载主题与循环视频背景。如需去除 Orca 原生 80% 聊天区黑色蒙层、将动态星空铺满左右侧栏/设置页/看板/二级页/编辑器，并启用极光三态输入框、鼠标背景交互与失焦常驻动画，可在本地由源码构建启动器：
+> **说明**：从 Orca 插件广场安装时，系统会自动把主题、循环视频以及完整的 `launcher/` 源码一并下载到本机插件目录（因 `data` 级纯主题出于安全机制不执行安装后脚本，不会自动生成启动器）。**无需重新 `git clone`**，在商城安装插件后直接执行下面一行命令即可生成启动器：
+
+**方式一：直接从已安装的 Orca 插件目录一行构建（推荐，免 `git clone`）：**
+
+```bash
+P="$HOME/Library/Application Support/orca/plugins/lgz987031.cosmic-horizon-theme"
+node "$P/$(cat "$P/current")/launcher/buildAppBundle.mjs"
+```
+
+**方式二：或从克隆仓库构建：**
 
 ```bash
 git clone https://github.com/lgz987031/orca-cosmic-horizon-theme.git
