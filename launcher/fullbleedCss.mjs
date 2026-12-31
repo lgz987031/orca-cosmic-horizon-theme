@@ -5,7 +5,7 @@
 //  Created by lgz987031 on 2026/12/29.
 //
 
-import { normalizeCosmicConfig } from "./cosmicConfig.mjs";
+import { normalizeCosmicConfig } from "./cosmicConfigCore.mjs";
 
 /** 注入到 Orca 渲染页 <head> 中的样式节点固定 ID，保证重复注入幂等覆盖。 */
 export const COSMIC_STYLE_ELEMENT_ID = "orca-cosmic-fullbleed";
@@ -371,13 +371,6 @@ export function buildComposerAuroraCss(composerStyle) {
   }
 }
 
-:root[data-theme-background] {
-  --cosmic-aurora-1: var(--chart-1, var(--ring));
-  --cosmic-aurora-2: var(--chart-5, var(--primary));
-  --cosmic-aurora-3: var(--chart-3, var(--chart-2, var(--ring)));
-  --cosmic-aurora-4: var(--primary);
-}
-
 :root[data-theme-background] ${composerTargets} {
   --cosmic-composer-glass: color-mix(in srgb, var(--card) ${glassPct}, transparent);
   --cosmic-composer-glass-focus: color-mix(in srgb, var(--card) ${focusGlassPct}, transparent);
@@ -387,13 +380,12 @@ export function buildComposerAuroraCss(composerStyle) {
   isolation: isolate;
   contain: layout style !important;
   border-color: transparent !important;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--foreground) 6%, transparent) 0%,
-      transparent 44%
-    ),
-    var(--cosmic-composer-glass) !important;
+  background-color: var(--cosmic-composer-glass) !important;
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 6%, transparent) 0%,
+    transparent 44%
+  ) !important;
   backdrop-filter: blur(${blurValue}) saturate(145%) !important;
   -webkit-backdrop-filter: blur(${blurValue}) saturate(145%) !important;
   box-shadow:
@@ -456,13 +448,12 @@ export function buildComposerAuroraCss(composerStyle) {
 }
 
 :root[data-theme-background] ${composerTargets}:focus-within {
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--foreground) 8%, transparent) 0%,
-      transparent 48%
-    ),
-    var(--cosmic-composer-glass-focus) !important;
+  background-color: var(--cosmic-composer-glass-focus) !important;
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 8%, transparent) 0%,
+    transparent 48%
+  ) !important;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--foreground) 22%, transparent),
     0 12px 34px -10px rgba(0, 0, 0, 0.52),
@@ -527,21 +518,453 @@ ${typingCss}${thinkingCss}${dualStateCss}${completionCss}
 }
 
 /**
- * 根据外置配置生成全窗无蒙层透明背景与极光输入框 CSS。
+ * 构建对话流中「用户消息气泡」星际液态玻璃与动态效果样式片段。
+ * 严格限定在 `:root[data-theme-background]` 下的 `[data-native-chat-user-bubble]`，不改动预览缩略图；
+ * 支持全部气泡缓动极光描边、新消息 0.8s 入场扫光与悬停星光斜扫，均尊重 `prefers-reduced-motion`。
+ * @param {{ enabled: boolean, opacity: number, blurPx: number, auroraBorder: boolean, animatedBorder?: boolean, auroraSpeedSec?: number, enterEffect?: boolean, hoverSweep?: boolean }} userMessageStyle 归一化后的用户消息气泡配置。
+ * @returns {string} 用户消息气泡 CSS 规则；关闭时返回空字符串。
+ */
+export function buildUserMessageGlassCss(userMessageStyle) {
+  if (!userMessageStyle.enabled) {
+    return "";
+  }
+
+  const glassPct = formatOpacityPercent(userMessageStyle.opacity);
+  const blurValue = `${userMessageStyle.blurPx}px`;
+  const animatedBorder = userMessageStyle.animatedBorder !== false;
+  const auroraSpeedSec = `${userMessageStyle.auroraSpeedSec ?? 12}s`;
+  const enterEffect = userMessageStyle.enterEffect !== false;
+  const hoverSweep = userMessageStyle.hoverSweep !== false;
+  const backdropDecl =
+    userMessageStyle.blurPx > 0
+      ? `backdrop-filter: blur(${blurValue}) saturate(135%) !important;\n  -webkit-backdrop-filter: blur(${blurValue}) saturate(135%) !important;`
+      : `backdrop-filter: none !important;\n  -webkit-backdrop-filter: none !important;`;
+  const borderColorDecl = userMessageStyle.auroraBorder
+    ? "transparent"
+    : "color-mix(in srgb, var(--cosmic-aurora-1) 26%, var(--border))";
+
+  // 独立声明 @property 与旋转动画，确保关闭底部输入框美化时气泡缓动仍可独立工作
+  const borderKeyframesCss =
+    userMessageStyle.auroraBorder && animatedBorder
+      ? `
+@property --cosmic-aurora-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes orca-cosmic-aurora-spin {
+  from {
+    --cosmic-aurora-angle: 0deg;
+  }
+  to {
+    --cosmic-aurora-angle: 360deg;
+  }
+}
+`
+      : "";
+
+  const auroraBorderCss = userMessageStyle.auroraBorder
+    ? `
+/* ${animatedBorder ? "全部用户气泡缓动极光渐变细描边" : "静态 1px 极光渐变细描边"}（自动随深/浅/翡翠主题配色） */
+:root[data-theme-background] [data-native-chat-user-bubble]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 1;
+  background: ${
+    animatedBorder
+      ? `conic-gradient(
+    from var(--cosmic-aurora-angle),
+    color-mix(in srgb, var(--cosmic-aurora-1) 82%, transparent) 0deg,
+    color-mix(in srgb, var(--cosmic-aurora-2) 70%, transparent) 95deg,
+    color-mix(in srgb, var(--cosmic-aurora-3) 66%, transparent) 190deg,
+    color-mix(in srgb, var(--cosmic-aurora-4) 76%, transparent) 280deg,
+    color-mix(in srgb, var(--cosmic-aurora-1) 82%, transparent) 360deg
+  )`
+      : `linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cosmic-aurora-1) 76%, transparent) 0%,
+    color-mix(in srgb, var(--cosmic-aurora-2) 64%, transparent) 38%,
+    color-mix(in srgb, var(--cosmic-aurora-3) 58%, transparent) 72%,
+    color-mix(in srgb, var(--cosmic-aurora-4) 70%, transparent) 100%
+  )`
+  };
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.7;${
+    animatedBorder
+      ? `\n  animation: orca-cosmic-aurora-spin var(--cosmic-bubble-aurora-speed) linear infinite;`
+      : ""
+  }
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+
+:root[data-theme-background] [data-native-chat-user-bubble]:hover::before {
+  opacity: 0.98;
+  filter: brightness(1.16) saturate(1.12);
+}
+`
+    : "";
+
+  const sweepKeyframesCss =
+    enterEffect || hoverSweep
+      ? `
+@keyframes orca-cosmic-bubble-enter {
+  0% {
+    opacity: 0.72;
+    transform: translateY(6px) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes orca-cosmic-bubble-sweep {
+  0% {
+    background-position: -140% 0;
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  82% {
+    opacity: 0.9;
+  }
+  100% {
+    background-position: 240% 0;
+    opacity: 0;
+  }
+}
+
+@keyframes orca-cosmic-bubble-hover-sweep {
+  0% {
+    background-position: -140% 0;
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    background-position: 240% 0;
+    opacity: 0;
+  }
+}
+`
+      : "";
+
+  const sweepLayerCss =
+    enterEffect || hoverSweep
+      ? `
+/* 斜向极光扫光层（位于气泡圆角内部且 pointer-events: none，不拦截选字与点击） */
+:root[data-theme-background] [data-native-chat-user-bubble]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background-image: linear-gradient(
+    112deg,
+    transparent 24%,
+    color-mix(in srgb, var(--cosmic-aurora-1) 24%, transparent) 44%,
+    color-mix(in srgb, var(--foreground) 32%, transparent) 50%,
+    color-mix(in srgb, var(--cosmic-aurora-2) 22%, transparent) 56%,
+    transparent 76%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  background-position: -140% 0;
+  opacity: 0;${
+    enterEffect
+      ? `\n  animation: orca-cosmic-bubble-sweep 0.8s cubic-bezier(0.22, 1, 0.36, 1) 1 both;`
+      : ""
+  }
+}
+${
+  hoverSweep
+    ? `
+:root[data-theme-background] [data-native-chat-user-bubble]:hover::after {
+  animation: orca-cosmic-bubble-hover-sweep 0.78s cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+`
+    : ""
+}`
+      : "";
+
+  return `
+/* 11. 对话流「用户消息气泡」美化：星际液态微磨砂玻璃 + 动态极光描边 + 入场/悬停扫光 */
+${borderKeyframesCss}${sweepKeyframesCss}
+:root[data-theme-background] [data-native-chat-user-bubble] {
+  --cosmic-bubble-aurora-speed: ${auroraSpeedSec};
+  position: relative !important;
+  isolation: isolate;
+  border-color: ${borderColorDecl} !important;
+  background-color: color-mix(in srgb, var(--card) ${glassPct}, transparent) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cosmic-aurora-1) 12%, transparent) 0%,
+    color-mix(in srgb, var(--cosmic-aurora-2) 8%, transparent) 100%
+  ) !important;
+  ${backdropDecl}
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 16%, transparent),
+    0 6px 20px -10px rgba(0, 0, 0, 0.38),
+    0 0 16px -6px color-mix(in srgb, var(--cosmic-aurora-1) 24%, transparent) !important;${
+      enterEffect
+        ? `\n  animation: orca-cosmic-bubble-enter 0.48s cubic-bezier(0.16, 1, 0.3, 1) 1 both;`
+        : ""
+    }
+  transition:
+    box-shadow 0.24s ease,
+    border-color 0.22s ease,
+    transform 0.22s ease !important;
+}
+
+:root[data-theme-background] [data-native-chat-user-bubble]:hover {${
+    hoverSweep ? `\n  transform: translateY(-1px);` : ""
+  }
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 22%, transparent),
+    0 10px 26px -10px rgba(0, 0, 0, 0.44),
+    0 0 22px -4px color-mix(in srgb, var(--cosmic-aurora-1) 42%, transparent),
+    0 0 38px -10px color-mix(in srgb, var(--cosmic-aurora-2) 30%, transparent) !important;
+}
+${auroraBorderCss}${sweepLayerCss}
+/* 气泡内行内代码、代码块、表格与 @提及保持通透清晰，避免出现生硬纯黑底块 */
+:root[data-theme-background] [data-native-chat-user-bubble] .native-chat-markdown :is(table, [data-native-chat-code-block], pre:not([data-native-chat-code-content])) {
+  background-color: color-mix(in srgb, var(--background) 42%, transparent) !important;
+  background-image: none !important;
+  border-color: color-mix(in srgb, var(--cosmic-aurora-1) 22%, var(--border)) !important;
+}
+
+:root[data-theme-background] [data-native-chat-user-bubble] .native-chat-markdown :is(code:not(pre code), th) {
+  background-color: color-mix(
+    in srgb,
+    var(--cosmic-aurora-1) 14%,
+    color-mix(in srgb, var(--background) 32%, transparent)
+  ) !important;
+  border-color: color-mix(in srgb, var(--cosmic-aurora-1) 24%, transparent) !important;
+}
+
+:root[data-theme-background] [data-native-chat-user-bubble] [data-orca-mention="bot"] {
+  background: color-mix(in srgb, var(--cosmic-aurora-1) 20%, transparent) !important;
+  outline: 1px solid color-mix(in srgb, var(--cosmic-aurora-1) 32%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-background] [data-native-chat-user-bubble],
+  :root[data-theme-background] [data-native-chat-user-bubble]::before,
+  :root[data-theme-background] [data-native-chat-user-bubble]::after {
+    animation: none !important;
+  }
+}
+
+/* 滚出视口的历史用户气泡暂停极光描边旋转动画，减少长对话 GPU 合成开销 */
+:root[data-theme-background] [data-native-chat-user-bubble][data-cosmic-offscreen="true"],
+:root[data-theme-background] [data-native-chat-user-bubble][data-cosmic-offscreen="true"]::before,
+:root[data-theme-background] [data-native-chat-user-bubble][data-cosmic-offscreen="true"]::after {
+  animation-play-state: paused !important;
+}
+`;
+}
+
+/**
+ * 构建细节视觉收口与浅色模式精校样式片段：
+ * 1) 左侧栏选中会话卡与 AI 回复代码块/行内代码透光玻璃化；
+ * 2) 浅色模式（Cosmic Horizon Light）亮玻璃不透明度、柔灰阴影与高对比度靛蓝极光精校；
+ * 3) 原生右下角宠物按需隐藏与状态栏星光入口预留边距。
+ * @param {ReturnType<typeof normalizeCosmicConfig>} config 归一化后的完整配置。
+ * @returns {string} 视觉收口与浅色精校 CSS 片段。
+ */
+export function buildVisualPolishAndLightCss(config) {
+  const lowPower = Boolean(config.performance?.lowPowerMode);
+  const activeCardBlur = lowPower ? "none" : "blur(6px)";
+  const codeBlockBlur = lowPower ? "none" : "blur(8px) saturate(125%)";
+  const lightComposerOpacity = formatOpacityPercent(Math.min(0.86, config.composerStyle.opacity + 0.34));
+  const lightComposerFocusOpacity = formatOpacityPercent(Math.min(0.92, config.composerStyle.opacity + 0.42));
+  const lightBubbleOpacity = formatOpacityPercent(Math.min(0.84, config.userMessageStyle.opacity + 0.42));
+  const composerTargets = `:is(.native-chat-composer-card, [data-new-workspace-message-box], [data-start-page-box])`;
+
+  const activeCardCss = config.visualPolish.translucentActiveCard
+    ? `
+/* 12a. 左侧栏当前选中会话卡片改为透光星际玻璃，消除实心深色块 */
+:root[data-theme-background] [data-worktree-card-surface][data-worktree-card-active="primary"],
+:root[data-theme-background] [data-worktree-family-segment="primary"],
+:root[data-theme-background].dark [data-worktree-card-surface][data-worktree-card-active="primary"],
+:root[data-theme-background].dark [data-worktree-family-segment="primary"] {
+  background: color-mix(in srgb, var(--worktree-sidebar-active) 38%, transparent) !important;
+  border-color: var(--worktree-sidebar-active-border, color-mix(in srgb, var(--cosmic-aurora-1) 42%, transparent)) !important;
+  backdrop-filter: ${activeCardBlur} !important;
+  -webkit-backdrop-filter: ${activeCardBlur} !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 10%, transparent),
+    0 4px 14px -8px rgba(0, 0, 0, 0.36) !important;
+}
+`
+    : "";
+
+  const translucentCodeCss = config.visualPolish.translucentCode
+    ? `
+/* 12b. AI 回复中的代码块与行内代码改为半透微磨砂玻璃，兼顾语法高亮可读性与星空通透感 */
+:root[data-theme-background] [data-native-chat-code-block] {
+  background-color: color-mix(in srgb, var(--chat-code-block, var(--card)) 48%, transparent) !important;
+  border-color: color-mix(in srgb, var(--cosmic-aurora-1) 20%, var(--border)) !important;
+  backdrop-filter: ${codeBlockBlur} !important;
+  -webkit-backdrop-filter: ${codeBlockBlur} !important;
+}
+
+:root[data-theme-background] .native-chat-markdown code:not(pre code) {
+  background-color: color-mix(in srgb, var(--chat-inline-code, var(--card)) 45%, transparent) !important;
+  border-color: color-mix(in srgb, var(--cosmic-aurora-1) 22%, var(--border)) !important;
+}
+`
+    : "";
+
+  return `
+/* 12. 视觉细节收口、浅色模式精校、原生宠物防双胞胎与状态栏星光入口留白 */
+${activeCardCss}${translucentCodeCss}
+/* 12c. 浅色模式（Cosmic Horizon Light）专项精校：柔冷灰影、亮玻璃提纯与深靛极光对比度 */
+:root[data-theme-background]:not(.dark) {
+  --cosmic-aurora-1: #0284c7;
+  --cosmic-aurora-2: #7e22ce;
+  --cosmic-aurora-3: #047857;
+  --cosmic-aurora-4: #4338ca;
+}
+${
+  config.composerStyle.enabled
+    ? `
+:root[data-theme-background]:not(.dark) ${composerTargets} {
+  --cosmic-composer-glass: color-mix(in srgb, var(--card) ${lightComposerOpacity}, transparent);
+  --cosmic-composer-glass-focus: color-mix(in srgb, var(--card) ${lightComposerFocusOpacity}, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 8px 24px -10px rgba(15, 23, 42, 0.14),
+    0 0 18px -6px color-mix(in srgb, var(--cosmic-aurora-1) 26%, transparent) !important;
+}
+
+:root[data-theme-background]:not(.dark) ${composerTargets}:focus-within {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 12px 30px -10px rgba(15, 23, 42, 0.18),
+    0 0 24px -4px color-mix(in srgb, var(--cosmic-aurora-1) 36%, transparent),
+    0 0 42px -12px color-mix(in srgb, var(--cosmic-aurora-2) 26%, transparent) !important;
+}
+
+:root[data-theme-background]:not(.dark) ${composerTargets}::before {
+  opacity: 0.76;
+}
+`
+    : ""
+}${
+  config.userMessageStyle.enabled
+    ? `
+:root[data-theme-background]:not(.dark) [data-native-chat-user-bubble] {
+  background-color: color-mix(in srgb, var(--card) ${lightBubbleOpacity}, transparent) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cosmic-aurora-1) 10%, transparent) 0%,
+    color-mix(in srgb, var(--cosmic-aurora-4) 7%, transparent) 100%
+  ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 6px 18px -8px rgba(15, 23, 42, 0.12),
+    0 0 14px -6px color-mix(in srgb, var(--cosmic-aurora-1) 22%, transparent) !important;
+}
+
+:root[data-theme-background]:not(.dark) [data-native-chat-user-bubble]:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 24px -8px rgba(15, 23, 42, 0.16),
+    0 0 20px -4px color-mix(in srgb, var(--cosmic-aurora-1) 32%, transparent) !important;
+}
+
+:root[data-theme-background]:not(.dark) [data-native-chat-user-bubble] .native-chat-markdown :is(table, [data-native-chat-code-block], pre:not([data-native-chat-code-content])) {
+  background-color: color-mix(in srgb, var(--background) 78%, transparent) !important;
+}
+`
+    : ""
+}${
+  config.visualPolish.translucentActiveCard
+    ? `
+:root[data-theme-background]:not(.dark) [data-worktree-card-surface][data-worktree-card-active="primary"],
+:root[data-theme-background]:not(.dark) [data-worktree-family-segment="primary"] {
+  background: color-mix(in srgb, var(--worktree-sidebar-active) 58%, transparent) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 4px 12px -6px rgba(15, 23, 42, 0.12) !important;
+}
+`
+    : ""
+}${
+  config.visualPolish.translucentCode
+    ? `
+:root[data-theme-background]:not(.dark) [data-native-chat-code-block] {
+  background-color: color-mix(in srgb, var(--chat-code-block, #f1f5fc) 72%, transparent) !important;
+  border-color: color-mix(in srgb, var(--cosmic-aurora-4) 22%, var(--border)) !important;
+}
+
+:root[data-theme-background]:not(.dark) .native-chat-markdown code:not(pre code) {
+  background-color: color-mix(in srgb, var(--chat-inline-code, #e8eeff) 68%, transparent) !important;
+}
+`
+    : ""
+}
+/* 12d. 上沿宠物防双胞胎（仅当 hideNativePet=true 且 mode="pet" 激活时隐藏窗口内右下角原生宠物） */
+:root[data-theme-background][data-cosmic-hide-native-pet="true"] #root div[aria-hidden="true"].pointer-events-none.fixed.z-40:has(> div.pointer-events-none.flex.size-full.items-center.justify-end > div.pointer-events-auto.flex.h-fit.w-fit.select-none),
+:root[data-theme-background][data-cosmic-hide-native-pet="true"] [data-orca-native-pet] {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* 12e. 状态栏右下角 ✦ 星光调参按钮启用时，为状态栏右侧预留不遮挡原有图标的安全留白 */
+:root[data-theme-background][data-cosmic-panel-trigger="true"] [data-orca-status-bar] {
+  padding-right: 40px !important;
+}
+`;
+}
+
+/**
+ * 根据外置配置生成全窗无蒙层透明背景、极光输入框、用户消息气泡与视觉收口 CSS。
  * 所有规则严格限定在 `:root[data-theme-background]` 下生效，切回普通主题后零残留。
  * @param {Record<string, unknown>} [rawConfig] 可选配置对象。
  * @returns {string} 完整的注入 CSS 文本。
  */
 export function buildFullbleedCss(rawConfig) {
   const config = normalizeCosmicConfig(rawConfig);
+  const lowPower = Boolean(config.performance?.lowPowerMode);
+  const effectiveGlobalBlur = lowPower ? Math.min(config.backdropBlurPx, 6) : config.backdropBlurPx;
+  const effectiveComposerStyle = lowPower
+    ? { ...config.composerStyle, blurPx: Math.min(config.composerStyle.blurPx, 8) }
+    : config.composerStyle;
+  const effectiveUserMessageStyle = lowPower
+    ? { ...config.userMessageStyle, blurPx: Math.min(config.userMessageStyle.blurPx, 6) }
+    : config.userMessageStyle;
+
   const chatPct = formatOpacityPercent(config.chatOverlayOpacity);
   const sidebarPct = formatOpacityPercent(config.sidebarOverlayOpacity);
   const pagePct = formatOpacityPercent(config.pageOverlayOpacity);
   const cardPct = formatOpacityPercent(config.cardOverlayOpacity);
-  const composerCss = buildComposerAuroraCss(config.composerStyle);
+  const composerCss = buildComposerAuroraCss(effectiveComposerStyle);
+  const userMessageCss = buildUserMessageGlassCss(effectiveUserMessageStyle);
+  const polishAndLightCss = buildVisualPolishAndLightCss({
+    ...config,
+    composerStyle: effectiveComposerStyle,
+    userMessageStyle: effectiveUserMessageStyle,
+  });
   const blurDecl =
-    config.backdropBlurPx > 0
-      ? `backdrop-filter: blur(${config.backdropBlurPx}px) !important;\n  -webkit-backdrop-filter: blur(${config.backdropBlurPx}px) !important;`
+    effectiveGlobalBlur > 0
+      ? `backdrop-filter: blur(${effectiveGlobalBlur}px) !important;\n  -webkit-backdrop-filter: blur(${effectiveGlobalBlur}px) !important;`
       : `backdrop-filter: none !important;\n  -webkit-backdrop-filter: none !important;`;
 
   return `/* Orca Cosmic Full-Bleed Overlay (generated by Orca Cosmic Launcher) */
@@ -550,17 +973,61 @@ export function buildFullbleedCss(rawConfig) {
   --cosmic-sidebar-veil: color-mix(in srgb, var(--background) ${sidebarPct}, transparent);
   --cosmic-page-veil: color-mix(in srgb, var(--background) ${pagePct}, transparent);
   --cosmic-card-veil: color-mix(in srgb, var(--card) ${cardPct}, transparent);
+  --cosmic-aurora-1: var(--chart-1, var(--ring));
+  --cosmic-aurora-2: var(--chart-5, var(--primary));
+  --cosmic-aurora-3: var(--chart-3, var(--chart-2, var(--ring)));
+  --cosmic-aurora-4: var(--primary);
   --chat-canvas-opacity: ${chatPct} !important;
   --shell-frame: var(--cosmic-sidebar-veil);
 }
 
-/* 1. 聊天画布去 80% 蒙层，统一收敛为配置的极淡遮罩比例 */
+/* 1. 聊天画布、新建页（StartPage）、创建过程与空白占位去蒙层 */
 :root:is([data-theme-background], [data-window-material]) {
   --chat-canvas-opacity: ${chatPct} !important;
 }
 
-:root[data-theme-background] :is([data-terminal-chat-pane], [data-structured-agent-session-overlay-tab-id], [data-room-overlay-tab-id]) [data-native-chat-root] {
+:root[data-theme-background] :is(
+  :is([data-terminal-chat-pane], [data-structured-agent-session-overlay-tab-id], [data-room-overlay-tab-id], [data-creation-surface]) [data-native-chat-root],
+  [data-start-page] .native-chat-appearance.bg-chat-canvas,
+  [data-creation-surface] .bg-chat-canvas
+) {
+  --chat-pane: transparent;
   background-color: color-mix(in srgb, var(--chat-canvas) ${chatPct}, transparent) !important;
+}
+
+:root[data-theme-background] :is([data-start-page], [data-creation-surface]):not(:has(.bg-chat-canvas)) {
+  background-color: var(--cosmic-page-veil) !important;
+}
+
+:root[data-theme-background] :is([data-start-page], [data-creation-surface]):has(.bg-chat-canvas),
+:root[data-theme-background] [data-creation-surface] .tab-group-canvas,
+:root[data-theme-background] [data-creation-surface] .bg-chat-pane {
+  background-color: transparent !important;
+}
+
+:root[data-theme-background] :is(
+  [data-pane-card].bg-background,
+  [data-terminal-restoring-placeholder],
+  [data-terminal-restoring-placeholder] .bg-background
+) {
+  background-color: var(--cosmic-page-veil) !important;
+}
+
+:root[data-theme-background] :is(
+  [data-start-page],
+  [data-creation-surface],
+  [data-landing] [data-workspace-shell-content]:not([data-shell-card-settings])
+) .bg-background:not([data-start-page]):not([data-creation-surface]):not([data-pane-card]):not([data-terminal-restoring-placeholder]):not([data-rail-page]):not([data-shared-bot-pending-page]):not(span[aria-hidden="true"]):not(button):not(input):not(textarea):not(select):not([role="switch"]):not([role="checkbox"]):not([role="menu"]):not([role="listbox"]):not([role="dialog"]):not([role="alertdialog"]),
+:root[data-theme-background] [data-landing] > .bg-background:not(span[aria-hidden="true"]):not(button):not([role="dialog"]):not([role="alertdialog"]) {
+  background-color: transparent !important;
+}
+
+:root[data-theme-background] :is(
+  [data-start-page],
+  [data-creation-surface],
+  [data-landing] [data-workspace-shell-content]:not([data-shell-card-settings])
+) .bg-card:not(button):not([role="menu"]):not([role="listbox"]):not([role="dialog"]):not([role="alertdialog"]) {
+  background-color: var(--cosmic-card-veil) !important;
 }
 
 /* 柔化对话流底部活动行渐隐条，避免底部出现一条纯色色块 */
@@ -614,21 +1081,77 @@ export function buildFullbleedCss(rawConfig) {
   -webkit-backdrop-filter: blur(12px) !important;
 }
 
-/* 4. 右侧栏：由 [data-right-sidebar-open] 统一承载单层遮罩，内层容器置透明避免双重叠加 */
+/* 4. 右侧栏：由 [data-right-sidebar-open] 统一承载单层遮罩，内层容器、活动条与子面板均置透明避免双重叠加或切换闪黑 */
 :root[data-theme-background] [data-shell-card] [data-right-sidebar-open] {
   background-color: var(--cosmic-sidebar-veil) !important;
   ${blurDecl}
 }
 
-:root[data-theme-background] [data-shell-card] [data-right-sidebar-open] [data-right-sidebar-panel-column],
-:root[data-theme-background] [data-shell-card] [data-right-sidebar-open] [data-right-sidebar-panel-card],
-:root[data-theme-background] [data-shell-card] [data-right-sidebar-open] .side-activity-bar-windows-inset,
-:root[data-theme-background] [data-shell-card] [data-right-sidebar-open] [data-right-sidebar-panel-card] .bg-sidebar:not([role="menu"]):not([role="listbox"]):not([role="dialog"]),
-:root[data-theme-background] [data-shell-card] [data-right-sidebar-open] [data-right-sidebar-panel-card] .bg-app-canvas:not([role="menu"]):not([role="listbox"]):not([role="dialog"]) {
+:root[data-theme-background] [data-shell-card] :is(
+  [data-right-sidebar-panel-column],
+  [data-right-sidebar-panel-card],
+  .side-activity-bar-windows-inset,
+  .right-sidebar-activity-strip
+) {
   background-color: transparent !important;
 }
 
-/* 5. 顶栏、标签条与底部状态栏 */
+/* 清除 Bot 主页吸顶头 ::before 实心黑条，仅在列表滚入下方时呈现极淡微磨砂 */
+:root[data-theme-background] [data-bot-panel-sticky-header]::before {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-theme-background] [data-bot-panel-sticky-header][data-scrolled-under]::before {
+  background-color: color-mix(in srgb, var(--background) 22%, transparent) !important;
+  backdrop-filter: blur(10px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(130%) !important;
+}
+
+/* 清除事项详情页头部 --bot-item-surface 实心黑条，并同步统一详情页卡片透度 */
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] {
+  --bot-item-surface: transparent !important;
+}
+
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] .bg-\\[var\\(--bot-item-surface\\,var\\(--sidebar\\)\\)\\] {
+  background-color: transparent !important;
+}
+
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] .sticky.bg-\\[var\\(--bot-item-surface\\,var\\(--sidebar\\)\\)\\] {
+  backdrop-filter: blur(8px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(125%) !important;
+}
+
+:root[data-theme-background] [data-bot-item-pane] :is(div, article, section, p):is(.dark\\:bg-muted, .bg-muted):not(button):not([role="menu"]):not([role="listbox"]):not([role="dialog"]):not([role="alertdialog"]) {
+  background-color: var(--cosmic-card-veil) !important;
+}
+
+/* 扫清右侧栏其余子面板的残余黑条（含 Ports 吸顶按钮与 Bot 设置悬浮条），排除文件树搜索浮层 */
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] :is(
+  .bg-sidebar,
+  .bg-sidebar\\/95,
+  .bg-sidebar\\/90,
+  .bg-app-canvas,
+  .bg-background,
+  .bg-tab-bar
+):not([data-ignore-file-explorer-keys="true"]):not(span[aria-hidden="true"]):not(button):not(input):not(textarea):not(select):not([role="switch"]):not([role="checkbox"]):not([role="menu"]):not([role="listbox"]):not([role="dialog"]):not([role="alertdialog"]),
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] button.sticky.bg-background {
+  background-color: transparent !important;
+}
+
+/* 文件树搜索结果浮层盖在文件树上方，保留轻度磨砂防止与底层文件树文字重影 */
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] [data-ignore-file-explorer-keys="true"].bg-sidebar {
+  background-color: color-mix(in srgb, var(--background) 78%, transparent) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+}
+
+:root[data-theme-background] [data-shell-card] [data-right-sidebar-panel-card] :is(.bg-card, .bg-card\\/95):not(button):not([role="menu"]):not([role="listbox"]):not([role="dialog"]):not([role="alertdialog"]) {
+  background-color: var(--cosmic-card-veil) !important;
+}
+
+/* 5. 顶栏、标签条、右侧顶 Tab 活动条、分屏未聚焦组与底部状态栏 */
 :root[data-theme-background] [data-shell-card] .titlebar,
 :root[data-theme-background] [data-shell-card] .titlebar-left-floating,
 :root[data-theme-background] [data-shell-card] [data-tab-group-strip-id],
@@ -639,9 +1162,33 @@ export function buildFullbleedCss(rawConfig) {
   ${blurDecl}
 }
 
-:root[data-theme-background] [data-shell-card] [data-tab-group-strip-id] {
-  --tab-active-base: transparent;
-  --tab-active: color-mix(in srgb, var(--foreground) 10%, transparent);
+:root[data-theme-background] [data-shell-card] :is(
+  [data-tab-group-strip-id],
+  [data-creation-tab-strip],
+  [data-right-sidebar-panel-column],
+  .right-sidebar-activity-strip,
+  .side-activity-bar-windows-inset
+) {
+  --tab-active-base: transparent !important;
+  --tab-inactive: transparent !important;
+  --tab-active: color-mix(in srgb, var(--foreground) 12%, transparent) !important;
+  --strip-bg-unfocused-group: transparent !important;
+  --pill-active-bg-unfocused-group: color-mix(in srgb, var(--foreground) 8%, transparent) !important;
+  --activity-bar-surface: transparent !important;
+  --tab-dock-fill: transparent !important;
+  --tab-dock-base: transparent !important;
+  --pane-header: var(--cosmic-sidebar-veil) !important;
+}
+
+/* 清除横向滚动标签条吸顶选中 Tab 的实心背景垫层 */
+:root[data-theme-background] .terminal-tab-strip > [data-active-tab-dock]::before {
+  background: transparent !important;
+}
+
+:root[data-theme-background] .terminal-tab-strip:not([data-active-tab-dock-disabled]) > [data-active-tab-dock] {
+  --tab-dock-fill: transparent !important;
+  --tab-dock-base: transparent !important;
+  background: transparent !important;
 }
 
 /* 6. 设置页（Settings）：外层壳透明，侧边导航走 sidebar 透度，主卡片与分组卡片走 page/card 透度 */
@@ -766,7 +1313,7 @@ export function buildFullbleedCss(rawConfig) {
 ) {
   background-color: var(--popover);
 }
-${composerCss}`;
+${composerCss}${userMessageCss}${polishAndLightCss}`;
 }
 
 /**

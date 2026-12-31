@@ -5,7 +5,16 @@
 //  Created by lgz987031 on 2026/12/30.
 //
 
-import { normalizeCosmicConfig } from "./cosmicConfig.mjs";
+import fs from "node:fs";
+import { normalizeCosmicConfig } from "./cosmicConfigCore.mjs";
+import { COSMIC_STYLE_ELEMENT_ID } from "./fullbleedCss.mjs";
+import { buildComposerTopStageHelperSource, COSMIC_COMPOSER_STAGE_ID } from "./composerTopStageScript.mjs";
+import {
+  buildControlPanelHelperSource,
+  COSMIC_CONTROL_PANEL_ID,
+  COSMIC_PANEL_STYLE_ID,
+  COSMIC_PANEL_TRIGGER_ID,
+} from "./cosmicControlPanelScript.mjs";
 
 /** 全窗背景鼠标交互画布固定 DOM ID。 */
 export const COSMIC_FX_CANVAS_ID = "orca-cosmic-fx-canvas";
@@ -16,96 +25,100 @@ export const COSMIC_SPARK_CANVAS_ID = "orca-cosmic-spark-canvas";
 /** 挂载在 window 上的单例运行时控制句柄名。 */
 export const COSMIC_RUNTIME_GLOBAL_KEY = "__orcaCosmicRuntime";
 
+/** 挂载在 window 上的统一实时配置与调参控制器句柄名。 */
+export const COSMIC_CONTROLLER_GLOBAL_KEY = "__orcaCosmicController";
+
+export {
+  COSMIC_COMPOSER_STAGE_ID,
+  COSMIC_CONTROL_PANEL_ID,
+  COSMIC_PANEL_STYLE_ID,
+  COSMIC_PANEL_TRIGGER_ID,
+};
+
 /**
- * 构造在 Orca 渲染进程内执行的运行时交互、三态输入框追踪与视频常驻动画注入脚本。
- * - 通过 window.__orcaCosmicRuntime 单例管理生命周期，每次热重注先 dispose 旧实例确保零泄漏；
- * - 独立控制 4 项鼠标背景特效（彗星尾迹、星座连线、点击引力涟漪、星环微视差）；
- * - 监听输入框打字状态、绘制 ProseMirror/textarea 光标微光星尘火花，以及 AI 回答完成 0.85s 翡翠微闪；
- * - 按 backgroundAnimationMode（always / visible / native）精准控制失焦/弹窗时的背景视频播放策略。
- * @param {Record<string, unknown>} [rawConfig] 可选配置对象。
+ * 读取无 Node 依赖的纯 ESM 模块并去除顶层 import / export 声明，供浏览器注入脚本零重复复用同一份核心实现。
+ * @param {string} relativePath 相对于当前模块文件的路径。
+ * @returns {string} 可直接内联至浏览器 IIFE 的纯 JS 源码。
+ */
+function loadBrowserInlineModuleSource(relativePath) {
+  const raw = fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
+  return raw
+    .replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "")
+    .replace(/^export\s+(?=(?:const|let|var|function|class)\b)/gm, "");
+}
+
+const INLINE_CONFIG_CORE_SOURCE = loadBrowserInlineModuleSource("./cosmicConfigCore.mjs");
+const INLINE_FULLBLEED_CSS_SOURCE = loadBrowserInlineModuleSource("./fullbleedCss.mjs");
+
+/**
+ * 构造在 Orca 渲染进程内执行的运行时交互、统一实时调参控制器、GPU 性能守护、三态输入框与顶沿舞台注入脚本。
+ * - 通过 `window.__orcaCosmicController` 提供 `<5ms` 实时热生效 `applyConfig`、预设切换与 `baseConfigHash` 防冲突缓存；
+ * - 通过 `window.__orcaCosmicRuntime` 单例管理画布、视频、输入框、离屏气泡 `IntersectionObserver` 与顶沿舞台生命周期；
+ * - 支持 `maxDpr` / `lowPowerMode` 显存与帧率优化、`pauseOffscreenBubbles` 离屏气泡暂停、以及 `Cmd+Shift+G` 实时调参浮窗。
+ * @param {Record<string, unknown>} [rawConfig] 可选配置对象（来自 config.json）。
  * @returns {string} 可直接交给 CDP Runtime.evaluate 与 Page.addScriptToEvaluateOnNewDocument 执行的 IIFE 源码。
  */
 export function buildRuntimeInjectionScript(rawConfig) {
   const normalized = normalizeCosmicConfig(rawConfig);
-  const runtimePayload = {
+  const composerTopStageSource = buildComposerTopStageHelperSource();
+  const controlPanelSource = buildControlPanelHelperSource();
+  const bootstrapPayload = {
+    baseConfig: normalized,
+    styleId: COSMIC_STYLE_ELEMENT_ID,
     canvasId: COSMIC_FX_CANVAS_ID,
     sparkCanvasId: COSMIC_SPARK_CANVAS_ID,
-    globalKey: COSMIC_RUNTIME_GLOBAL_KEY,
-    mouseEffects: normalized.mouseEffects,
-    composerStyle: normalized.composerStyle,
-    backgroundAnimationMode: normalized.backgroundAnimationMode,
+    stageId: COSMIC_COMPOSER_STAGE_ID,
+    panelId: COSMIC_CONTROL_PANEL_ID,
+    triggerId: COSMIC_PANEL_TRIGGER_ID,
+    panelStyleId: COSMIC_PANEL_STYLE_ID,
+    runtimeGlobalKey: COSMIC_RUNTIME_GLOBAL_KEY,
+    controllerGlobalKey: COSMIC_CONTROLLER_GLOBAL_KEY,
   };
 
   return `(() => {
-    const CONFIG = ${JSON.stringify(runtimePayload)};
-    const GLOBAL_KEY = CONFIG.globalKey;
-    const CANVAS_ID = CONFIG.canvasId;
-    const SPARK_CANVAS_ID = CONFIG.sparkCanvasId;
+    ${INLINE_CONFIG_CORE_SOURCE}
+    ${INLINE_FULLBLEED_CSS_SOURCE}
+    ${composerTopStageSource}
+    ${controlPanelSource}
+
+    const BOOTSTRAP = ${JSON.stringify(bootstrapPayload)};
+    const RUNTIME_KEY = BOOTSTRAP.runtimeGlobalKey;
+    const CONTROLLER_KEY = BOOTSTRAP.controllerGlobalKey;
+    const STYLE_ID = BOOTSTRAP.styleId;
+    const CANVAS_ID = BOOTSTRAP.canvasId;
+    const SPARK_CANVAS_ID = BOOTSTRAP.sparkCanvasId;
     const COMPOSER_SELECTOR = ".native-chat-composer-card, [data-new-workspace-message-box], [data-start-page-box]";
     const EDITABLE_SELECTOR = '[data-native-chat-prompt-editor], .ProseMirror, [contenteditable="true"], textarea, input[type="text"], input:not([type])';
+    const USER_BUBBLE_SELECTOR = "[data-native-chat-user-bubble]";
     const THINKING_SPARK_PALETTES = {
       deepspace: [[56, 189, 248], [129, 140, 248], [192, 132, 252], [224, 242, 254]],
       nebula: [[245, 158, 11], [232, 121, 249], [251, 191, 36], [254, 243, 199]],
       emerald: [[52, 211, 153], [45, 212, 191], [110, 231, 183], [236, 253, 245]],
     };
 
-    // 热重注幂等清理：先卸载旧运行时单例，确保监听、定时器、Observer、画布与 video.pause 零残留
-    const prevRuntime = window[GLOBAL_KEY];
+    // 热重注幂等清理：先卸载旧控制器与旧运行时单例，确保 DOM、监听、定时器、Observer 与 video.pause 零残留
+    const prevController = window[CONTROLLER_KEY];
+    if (prevController && typeof prevController.dispose === "function") {
+      try {
+        prevController.dispose();
+      } catch {
+        // 忽略旧控制器清理异常
+      }
+    }
+    const prevRuntime = window[RUNTIME_KEY];
     if (prevRuntime && typeof prevRuntime.dispose === "function") {
       try {
         prevRuntime.dispose();
       } catch {
-        // 忽略旧实例清理异常，保证新实例顺利挂载
+        // 忽略旧运行时清理异常
       }
     }
 
     const rootEl = document.documentElement;
-    const fxConfig = CONFIG.mouseEffects;
-    const composerConfig = CONFIG.composerStyle;
-    const animMode = CONFIG.backgroundAnimationMode;
     const nativeVideoPause =
       typeof HTMLMediaElement !== "undefined" && HTMLMediaElement.prototype
         ? HTMLMediaElement.prototype.pause
         : null;
-
-    let disposed = false;
-    let rafId = null;
-    let sparkRafId = null;
-    let canvasEl = null;
-    let ctx = null;
-    let sparkCanvasEl = null;
-    let sparkCtx = null;
-    let viewportWidth = Math.max(1, window.innerWidth || 1);
-    let viewportHeight = Math.max(1, window.innerHeight || 1);
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
-
-    // 交互状态集合
-    const pointer = { x: -9999, y: -9999, lastX: -9999, lastY: -9999, inside: false, lastActivityTs: 0 };
-    const parallaxState = { targetX: 0, targetY: 0, currentX: 0, currentY: 0 };
-    const trailPoints = [];
-    const particles = [];
-    const ripples = [];
-    const stars = [];
-    const typingSparks = [];
-    const composerStateMap = new Map();
-    const completionTimers = new Map();
-
-    // 主题自适应配色（随深色、浅色、翡翠跃迁主题实时同步）
-    let palette = {
-      isLight: false,
-      ring: [56, 189, 248],
-      primary: [129, 140, 248],
-      emerald: [52, 211, 153],
-      nebula: [192, 132, 252],
-      core: [224, 242, 254],
-    };
-
-    // 已接管的背景视频记录：用于热重注与切主题时精准还原原始 pause 描述符与样式
-    const managedVideos = new Map();
-    let rootObserver = null;
-    let bodyObserver = null;
-    let chatWorkingObserver = null;
-    let paletteProbeCtx = null;
 
     /**
      * 检查当前窗口是否处于 Cosmic 背景主题激活态。
@@ -114,140 +127,326 @@ export function buildRuntimeInjectionScript(rawConfig) {
     const isThemeBackgroundActive = () => Boolean(rootEl && rootEl.hasAttribute("data-theme-background"));
 
     /**
-     * 将任意 CSS 颜色值解析为 [r, g, b] 三元组，解析失败时回退预设色。
-     * @param {string} rawColor CSS 颜色字符串。
-     * @param {[number, number, number]} fallback 回退 RGB 值。
-     * @returns {[number, number, number]} RGB 数值数组。
+     * 将给定配置对应的全窗透明 CSS 毫秒级写入 <style id="orca-cosmic-fullbleed">。
+     * @param {Record<string, unknown>} cfg 已归一化配置对象。
+     * @returns {number} 写入的 CSS 文本长度。
      */
-    const parseCssColorToRgb = (rawColor, fallback) => {
-      if (!rawColor || typeof rawColor !== "string") {
-        return fallback;
+    const applyStyleCss = (cfg) => {
+      const cssText = buildFullbleedCss(cfg);
+      let styleEl = document.getElementById(STYLE_ID);
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = STYLE_ID;
+        (document.head || document.documentElement).appendChild(styleEl);
       }
-      const trimmed = rawColor.trim();
-      const hexMatch = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
-      if (hexMatch) {
-        const hex = hexMatch[1];
-        if (hex.length === 3) {
+      if (styleEl.textContent !== cssText) {
+        styleEl.textContent = cssText;
+      }
+      return cssText.length;
+    };
+
+    /**
+     * 生成运行时敏感配置切片指纹，用于区分「仅更新 CSS」与「需要热重建画布/舞台运行时」。
+     * @param {Record<string, unknown>} cfg 已归一化配置对象。
+     * @returns {string} 切片序列化键。
+     */
+    const getRuntimeSliceSignature = (cfg) =>
+      JSON.stringify({
+        mouseEffects: cfg.mouseEffects,
+        composerStyle: cfg.composerStyle,
+        composerTopWidget: cfg.composerTopWidget,
+        backgroundAnimationMode: cfg.backgroundAnimationMode,
+        performance: cfg.performance,
+      });
+
+    /**
+     * 创建单个运行时实例（承载全窗交互 Canvas、视频守护、三态输入框、离屏气泡暂停与顶沿动态舞台）。
+     * @param {Record<string, unknown>} initialConfig 当前生效配置。
+     * @param {{ initialBubbleText?: string | null, onCycleMode?: (nextMode: string, label: string) => void, onThemeSync?: () => void, getControllerMeta?: () => Record<string, unknown> }} hooks 控制器回调挂钩。
+     * @returns {Record<string, unknown>} 运行时单例对象。
+     */
+    const createCosmicRuntimeInstance = (initialConfig, hooks) => {
+      let currentConfigSnapshot = initialConfig;
+      const fxConfig = initialConfig.mouseEffects;
+      const composerConfig = initialConfig.composerStyle;
+      const topWidgetConfig = initialConfig.composerTopWidget;
+      const perfConfig = initialConfig.performance;
+      const animMode = initialConfig.backgroundAnimationMode;
+      const hasTopWidget = Boolean(topWidgetConfig && topWidgetConfig.mode !== "none");
+      const maxParticles = perfConfig.lowPowerMode ? 70 : 140;
+      const maxTypingSparks = perfConfig.lowPowerMode ? 32 : 64;
+      let composerStage = null;
+
+      let disposed = false;
+      let rafId = null;
+      let sparkRafId = null;
+      let canvasEl = null;
+      let ctx = null;
+      let sparkCanvasEl = null;
+      let sparkCtx = null;
+      let viewportWidth = Math.max(1, window.innerWidth || 1);
+      let viewportHeight = Math.max(1, window.innerHeight || 1);
+
+      /**
+       * 计算受 maxDpr 与低功耗模式约束后的生效画布像素倍率。
+       * @returns {number} 生效 DPR（1~2）。
+       */
+      const getEffectiveDpr = () =>
+        perfConfig.lowPowerMode ? 1 : Math.min(perfConfig.maxDpr, window.devicePixelRatio || 1);
+
+      let dpr = getEffectiveDpr();
+
+      // 交互状态集合
+      const pointer = { x: -9999, y: -9999, lastX: -9999, lastY: -9999, inside: false, lastActivityTs: 0 };
+      const parallaxState = { targetX: 0, targetY: 0, currentX: 0, currentY: 0 };
+      const trailPoints = [];
+      const particles = [];
+      const ripples = [];
+      const stars = [];
+      const typingSparks = [];
+      const composerStateMap = new Map();
+      const completionTimers = new Map();
+
+      // 离屏用户消息气泡暂停观测器状态
+      const observedBubbles = new Set();
+      let bubbleIntersectionObserver = null;
+      let bubbleMutationObserver = null;
+      let bubbleSyncScheduled = false;
+
+      // 主题自适应配色（随深色、浅色、翡翠跃迁主题实时同步）
+      let palette = {
+        isLight: false,
+        ring: [56, 189, 248],
+        primary: [129, 140, 248],
+        emerald: [52, 211, 153],
+        nebula: [192, 132, 252],
+        core: [224, 242, 254],
+      };
+
+      // 已接管的背景视频记录：用于热重注与切主题时精准还原原始 pause 描述符与样式
+      const managedVideos = new Map();
+      let rootObserver = null;
+      let bodyObserver = null;
+      let chatWorkingObserver = null;
+      let paletteProbeCtx = null;
+
+      /**
+       * 将任意 CSS 颜色值解析为 [r, g, b] 三元组，解析失败时回退预设色。
+       * @param {string} rawColor CSS 颜色字符串。
+       * @param {[number, number, number]} fallback 回退 RGB 值。
+       * @returns {[number, number, number]} RGB 数值数组。
+       */
+      const parseCssColorToRgb = (rawColor, fallback) => {
+        if (!rawColor || typeof rawColor !== "string") {
+          return fallback;
+        }
+        const trimmed = rawColor.trim();
+        const hexMatch = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+        if (hexMatch) {
+          const hex = hexMatch[1];
+          if (hex.length === 3) {
+            return [
+              parseInt(hex[0] + hex[0], 16),
+              parseInt(hex[1] + hex[1], 16),
+              parseInt(hex[2] + hex[2], 16),
+            ];
+          }
           return [
-            parseInt(hex[0] + hex[0], 16),
-            parseInt(hex[1] + hex[1], 16),
-            parseInt(hex[2] + hex[2], 16),
+            parseInt(hex.slice(0, 2), 16),
+            parseInt(hex.slice(2, 4), 16),
+            parseInt(hex.slice(4, 6), 16),
           ];
         }
-        return [
-          parseInt(hex.slice(0, 2), 16),
-          parseInt(hex.slice(2, 4), 16),
-          parseInt(hex.slice(4, 6), 16),
-        ];
-      }
-      const rgbMatch = trimmed.match(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)/i);
-      if (rgbMatch) {
-        return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
-      }
-      // 对 color(...) / oklch(...) 等现代颜色格式复用离屏 1×1 画布做精准像素采样
-      try {
-        if (!paletteProbeCtx) {
-          const probe = document.createElement("canvas");
-          probe.width = 1;
-          probe.height = 1;
-          paletteProbeCtx = probe.getContext("2d", { willReadFrequently: true });
+        const rgbMatch = trimmed.match(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)/i);
+        if (rgbMatch) {
+          return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
         }
-        if (paletteProbeCtx) {
-          paletteProbeCtx.clearRect(0, 0, 1, 1);
-          paletteProbeCtx.fillStyle = trimmed;
-          paletteProbeCtx.fillRect(0, 0, 1, 1);
-          const px = paletteProbeCtx.getImageData(0, 0, 1, 1).data;
-          if (px[3] > 0) {
-            return [px[0], px[1], px[2]];
+        // 对 color(...) / oklch(...) 等现代颜色格式复用离屏 1×1 画布做精准像素采样
+        try {
+          if (!paletteProbeCtx) {
+            const probe = document.createElement("canvas");
+            probe.width = 1;
+            probe.height = 1;
+            paletteProbeCtx = probe.getContext("2d", { willReadFrequently: true });
+          }
+          if (paletteProbeCtx) {
+            paletteProbeCtx.clearRect(0, 0, 1, 1);
+            paletteProbeCtx.fillStyle = trimmed;
+            paletteProbeCtx.fillRect(0, 0, 1, 1);
+            const px = paletteProbeCtx.getImageData(0, 0, 1, 1).data;
+            if (px[3] > 0) {
+              return [px[0], px[1], px[2]];
+            }
+          }
+        } catch {
+          // 忽略探针异常并回退默认色
+        }
+        return fallback;
+      };
+
+      /**
+       * 格式化 RGB 数组与透明度为 rgba() 字符串。
+       * @param {[number, number, number]} rgb RGB 三元组。
+       * @param {number} alpha 透明度（0-1）。
+       * @returns {string} CSS rgba 颜色文本。
+       */
+      const rgbaStr = (rgb, alpha) => {
+        const clampedAlpha = Math.max(0, Math.min(1, alpha));
+        return "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + clampedAlpha.toFixed(3) + ")";
+      };
+
+      /**
+       * 从当前文档 CSS 变量同步特效色板，使深色、浅色与翡翠主题视觉完全统一。
+       * @returns {void}
+       */
+      const syncThemePalette = () => {
+        const cs = getComputedStyle(rootEl);
+        const bgRgb = parseCssColorToRgb(cs.getPropertyValue("--background"), [9, 13, 22]);
+        const bgLuma = bgRgb[0] * 0.299 + bgRgb[1] * 0.587 + bgRgb[2] * 0.114;
+        const isLight = bgLuma > 145 && !rootEl.classList.contains("dark");
+        palette = {
+          isLight,
+          ring: parseCssColorToRgb(cs.getPropertyValue("--ring"), isLight ? [2, 132, 199] : [56, 189, 248]),
+          primary: parseCssColorToRgb(cs.getPropertyValue("--primary"), isLight ? [67, 56, 202] : [129, 140, 248]),
+          emerald: parseCssColorToRgb(cs.getPropertyValue("--chart-3"), isLight ? [4, 120, 87] : [52, 211, 153]),
+          nebula: parseCssColorToRgb(cs.getPropertyValue("--chart-5"), isLight ? [126, 34, 206] : [192, 132, 252]),
+          core: isLight ? [30, 27, 75] : [224, 242, 254],
+        };
+      };
+
+      /**
+       * 清理所有气泡上的离屏暂停属性。
+       * @returns {void}
+       */
+      const clearOffscreenBubbleAttrs = () => {
+        const nodes = document.querySelectorAll("[data-cosmic-offscreen]");
+        for (const node of nodes) {
+          node.removeAttribute("data-cosmic-offscreen");
+        }
+      };
+
+      /**
+       * 扫描当前对话流中的用户消息气泡并接入 IntersectionObserver，滚出视口自动暂停极光旋转动画。
+       * @returns {void}
+       */
+      const syncOffscreenBubbles = () => {
+        bubbleSyncScheduled = false;
+        if (
+          disposed ||
+          !perfConfig.pauseOffscreenBubbles ||
+          !isThemeBackgroundActive() ||
+          typeof IntersectionObserver !== "function"
+        ) {
+          if (bubbleIntersectionObserver) {
+            bubbleIntersectionObserver.disconnect();
+            bubbleIntersectionObserver = null;
+          }
+          observedBubbles.clear();
+          clearOffscreenBubbleAttrs();
+          return;
+        }
+
+        if (!bubbleIntersectionObserver) {
+          bubbleIntersectionObserver = new IntersectionObserver(
+            (entries) => {
+              if (disposed) {
+                return;
+              }
+              for (const entry of entries) {
+                if (entry.isIntersecting) {
+                  entry.target.removeAttribute("data-cosmic-offscreen");
+                } else {
+                  entry.target.setAttribute("data-cosmic-offscreen", "true");
+                }
+              }
+            },
+            { root: null, rootMargin: "80px 0px", threshold: 0 }
+          );
+        }
+
+        const currentBubbles = new Set(document.querySelectorAll(USER_BUBBLE_SELECTOR));
+        for (const prevBubble of Array.from(observedBubbles)) {
+          if (!currentBubbles.has(prevBubble)) {
+            bubbleIntersectionObserver.unobserve(prevBubble);
+            observedBubbles.delete(prevBubble);
           }
         }
-      } catch {
-        // 忽略探针异常并回退默认色
-      }
-      return fallback;
-    };
-
-    /**
-     * 格式化 RGB 数组与透明度为 rgba() 字符串。
-     * @param {[number, number, number]} rgb RGB 三元组。
-     * @param {number} alpha 透明度（0-1）。
-     * @returns {string} CSS rgba 颜色文本。
-     */
-    const rgbaStr = (rgb, alpha) => {
-      const clampedAlpha = Math.max(0, Math.min(1, alpha));
-      return "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + clampedAlpha.toFixed(3) + ")";
-    };
-
-    /**
-     * 从当前文档 CSS 变量同步特效色板，使深色、浅色与翡翠主题视觉完全统一。
-     * @returns {void}
-     */
-    const syncThemePalette = () => {
-      const cs = getComputedStyle(rootEl);
-      const bgRgb = parseCssColorToRgb(cs.getPropertyValue("--background"), [9, 13, 22]);
-      const bgLuma = bgRgb[0] * 0.299 + bgRgb[1] * 0.587 + bgRgb[2] * 0.114;
-      const isLight = bgLuma > 145 && !rootEl.classList.contains("dark");
-      palette = {
-        isLight,
-        ring: parseCssColorToRgb(cs.getPropertyValue("--ring"), isLight ? [2, 132, 199] : [56, 189, 248]),
-        primary: parseCssColorToRgb(cs.getPropertyValue("--primary"), isLight ? [67, 56, 202] : [129, 140, 248]),
-        emerald: parseCssColorToRgb(cs.getPropertyValue("--chart-3"), isLight ? [4, 120, 87] : [52, 211, 153]),
-        nebula: parseCssColorToRgb(cs.getPropertyValue("--chart-5"), isLight ? [126, 34, 206] : [192, 132, 252]),
-        core: isLight ? [30, 27, 75] : [224, 242, 254],
-      };
-    };
-
-    /**
-     * 是否存在至少一项需要绘制到全窗 Canvas 的鼠标交互特效。
-     * @returns {boolean} 是否需要挂载交互 Canvas。
-     */
-    const hasCanvasEffects = () =>
-      Boolean(fxConfig.enabled && (fxConfig.cometTrail || fxConfig.constellation || fxConfig.gravityRipple));
-
-    /**
-     * 判断当前模式下是否应保持背景视频持续播放。
-     * @returns {boolean} true 表示阻止原生暂停并保持播放。
-     */
-    const shouldKeepVideoPlaying = () => {
-      if (disposed || !isThemeBackgroundActive()) {
-        return false;
-      }
-      if (animMode === "always") {
-        return true;
-      }
-      if (animMode === "visible") {
-        return !document.hidden;
-      }
-      return false;
-    };
-
-    /**
-     * 安全触发背景视频续播，带轻量时间间隔防抖避免媒体异常时死循环。
-     * @param {HTMLVideoElement} video 目标背景视频节点。
-     * @param {{ lastPlayTs: number, retryTimer: number | null }} record 绑定记录。
-     * @returns {void}
-     */
-    const safePlayVideo = (video, record) => {
-      if (disposed || !video.isConnected || !shouldKeepVideoPlaying()) {
-        return;
-      }
-      if (!video.getAttribute("src") && !video.currentSrc) {
-        return;
-      }
-      if (video.error) {
-        return;
-      }
-      const now = Date.now();
-      if (now - record.lastPlayTs < 120) {
-        if (!record.retryTimer) {
-          record.retryTimer = window.setTimeout(() => {
-            record.retryTimer = null;
-            safePlayVideo(video, record);
-          }, 150);
+        for (const bubble of currentBubbles) {
+          if (!observedBubbles.has(bubble)) {
+            observedBubbles.add(bubble);
+            // 首次纳入时先按视口位置预标离屏态，避免窗口后台挂起期间延迟首轮 IO 回调
+            const rect = bubble.getBoundingClientRect();
+            if ((rect.width > 0 || rect.height > 0) && (rect.bottom < -80 || rect.top > window.innerHeight + 80)) {
+              bubble.setAttribute("data-cosmic-offscreen", "true");
+            }
+            bubbleIntersectionObserver.observe(bubble);
+          }
         }
-        return;
-      }
-      record.lastPlayTs = now;
+      };
+
+      /**
+       * 节流调度离屏气泡列表同步，避免 AI 流式输出期间频繁扫描 DOM。
+       * @returns {void}
+       */
+      const scheduleOffscreenBubbleSync = () => {
+        if (disposed || bubbleSyncScheduled || !perfConfig.pauseOffscreenBubbles) {
+          return;
+        }
+        bubbleSyncScheduled = true;
+        window.requestAnimationFrame(syncOffscreenBubbles);
+      };
+
+      /**
+       * 是否存在至少一项需要绘制到全窗 Canvas 的鼠标交互特效。
+       * @returns {boolean} 是否需要挂载交互 Canvas。
+       */
+      const hasCanvasEffects = () =>
+        Boolean(fxConfig.enabled && (fxConfig.cometTrail || fxConfig.constellation || fxConfig.gravityRipple));
+
+      /**
+       * 判断当前模式下是否应保持背景视频持续播放。
+       * @returns {boolean} true 表示阻止原生暂停并保持播放。
+       */
+      const shouldKeepVideoPlaying = () => {
+        if (disposed || !isThemeBackgroundActive()) {
+          return false;
+        }
+        if (animMode === "always") {
+          return true;
+        }
+        if (animMode === "visible") {
+          return !document.hidden;
+        }
+        return false;
+      };
+
+      /**
+       * 安全触发背景视频续播，带轻量时间间隔防抖避免媒体异常时死循环。
+       * @param {HTMLVideoElement} video 目标背景视频节点。
+       * @param {{ lastPlayTs: number, retryTimer: number | null }} record 绑定记录。
+       * @returns {void}
+       */
+      const safePlayVideo = (video, record) => {
+        if (disposed || !video.isConnected || !shouldKeepVideoPlaying()) {
+          return;
+        }
+        if (!video.getAttribute("src") && !video.currentSrc) {
+          return;
+        }
+        if (video.error) {
+          return;
+        }
+        const now = Date.now();
+        if (now - record.lastPlayTs < 120) {
+          if (!record.retryTimer) {
+            record.retryTimer = window.setTimeout(() => {
+              record.retryTimer = null;
+              safePlayVideo(video, record);
+            }, 150);
+          }
+          return;
+        }
+        record.lastPlayTs = now;
       try {
         const playRes = video.play();
         if (playRes && typeof playRes.catch === "function") {
@@ -383,12 +582,13 @@ export function buildRuntimeInjectionScript(rawConfig) {
     };
 
     /**
-     * 初始化星座漂浮星点阵列（按归一化坐标分布，自适应窗口缩放）。
+     * 初始化星座漂浮星点阵列（低功耗模式自动减半星点上限，按归一化坐标自适应窗口缩放）。
      * @returns {void}
      */
     const initConstellationStars = () => {
       stars.length = 0;
-      const count = Math.round(34 + 14 * fxConfig.intensity);
+      const baseCount = Math.round(34 + 14 * fxConfig.intensity);
+      const count = perfConfig.lowPowerMode ? Math.max(12, Math.round(baseCount * 0.5)) : baseCount;
       for (let i = 0; i < count; i++) {
         // 使用确定性黄金角分布与轻量扰动，避免星点扎堆在局部角落
         const golden = (i * 0.61803398875) % 1;
@@ -408,13 +608,13 @@ export function buildRuntimeInjectionScript(rawConfig) {
     };
 
     /**
-     * 调整全窗背景画布与顶层星尘火花画布的物理分辨率与逻辑尺寸，保持高分屏锐利。
+     * 调整全窗背景画布与顶层星尘火花画布的物理分辨率与逻辑尺寸（严格遵循 maxDpr 与低功耗模式）。
      * @returns {void}
      */
     const resizeCanvas = () => {
       viewportWidth = Math.max(1, window.innerWidth || 1);
       viewportHeight = Math.max(1, window.innerHeight || 1);
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = getEffectiveDpr();
       if (canvasEl) {
         canvasEl.width = Math.round(viewportWidth * dpr);
         canvasEl.height = Math.round(viewportHeight * dpr);
@@ -669,7 +869,7 @@ export function buildRuntimeInjectionScript(rawConfig) {
         ? THINKING_SPARK_PALETTES[composerConfig.thinkingTheme] || THINKING_SPARK_PALETTES.deepspace
         : [palette.ring, palette.primary, palette.nebula, palette.core];
 
-      const count = 4 + Math.floor(Math.random() * 3);
+      const count = perfConfig.lowPowerMode ? 2 + Math.floor(Math.random() * 2) : 4 + Math.floor(Math.random() * 3);
       for (let i = 0; i < count; i++) {
         const angle = -Math.PI * 0.9 + Math.random() * Math.PI * 1.1;
         const speed = 0.55 + Math.random() * 1.4;
@@ -684,8 +884,8 @@ export function buildRuntimeInjectionScript(rawConfig) {
           color: colorPool[(Math.random() * colorPool.length) | 0],
         });
       }
-      if (typingSparks.length > 64) {
-        typingSparks.splice(0, typingSparks.length - 64);
+      if (typingSparks.length > maxTypingSparks) {
+        typingSparks.splice(0, typingSparks.length - maxTypingSparks);
       }
       if (sparkRafId === null && !document.hidden) {
         sparkRafId = window.requestAnimationFrame(renderSparkFrame);
@@ -774,7 +974,7 @@ export function buildRuntimeInjectionScript(rawConfig) {
       const now = performance.now();
       entry.lastEventTs = now;
 
-      if (composerConfig.typingEffect) {
+      if (composerConfig.enabled && composerConfig.typingEffect) {
         composerEl.setAttribute("data-cosmic-typing", "true");
         composerEl.setAttribute("data-cosmic-key-kick", "true");
 
@@ -796,25 +996,35 @@ export function buildRuntimeInjectionScript(rawConfig) {
         }, 680);
       }
 
-      if (composerConfig.typingSparks && now - entry.lastSparkTs >= 40) {
+      // 一次光标测量同时服务星尘火花与顶沿舞台（宠物跟随 / 彗星脉冲 / 声波波峰）
+      const needCaret =
+        (composerConfig.enabled && composerConfig.typingSparks && now - entry.lastSparkTs >= 40) ||
+        (hasTopWidget && Boolean(composerStage));
+      const caretPos = needCaret ? measureCaretViewportPos(editableEl, composerEl) : null;
+
+      if (composerConfig.enabled && composerConfig.typingSparks && now - entry.lastSparkTs >= 40) {
         entry.lastSparkTs = now;
-        const caretPos = measureCaretViewportPos(editableEl, composerEl);
         if (caretPos) {
           spawnTypingSparks(caretPos.x, caretPos.y, composerEl);
         }
       }
+
+      if (composerStage) {
+        composerStage.notifyTyping(composerEl, caretPos ? caretPos.x : null);
+      }
     };
 
     /**
-     * 捕获 input / compositionupdate 事件，以最新光标位置驱动打字动效与星尘火花。
+     * 捕获 input / compositionupdate 事件，以最新光标位置驱动打字动效、星尘火花与顶沿舞台联动。
      * @param {Event} e 原生输入或组合输入事件。
      * @returns {void}
      */
     const onComposerInput = (e) => {
-      if (disposed || !isThemeBackgroundActive() || !composerConfig.enabled) {
+      if (disposed || !isThemeBackgroundActive()) {
         return;
       }
-      if (!composerConfig.typingEffect && !composerConfig.typingSparks) {
+      const needComposerTyping = composerConfig.enabled && (composerConfig.typingEffect || composerConfig.typingSparks);
+      if (!needComposerTyping && !hasTopWidget) {
         return;
       }
       const resolved = resolveComposerTarget(e.target);
@@ -830,10 +1040,11 @@ export function buildRuntimeInjectionScript(rawConfig) {
      * @returns {void}
      */
     const onComposerKeyDown = (e) => {
-      if (disposed || !isThemeBackgroundActive() || !composerConfig.enabled) {
+      if (disposed || !isThemeBackgroundActive()) {
         return;
       }
-      if (!composerConfig.typingEffect && !composerConfig.typingSparks) {
+      const needComposerTyping = composerConfig.enabled && (composerConfig.typingEffect || composerConfig.typingSparks);
+      if (!needComposerTyping && !hasTopWidget) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) {
@@ -868,12 +1079,18 @@ export function buildRuntimeInjectionScript(rawConfig) {
     };
 
     /**
-     * 当某个对话根容器从思考态跳变为完成态时，为其内部输入框触发 0.85s 翡翠收束微闪。
+     * 当某个对话根容器从思考态跳变为完成态时，为其内部输入框触发 0.85s 翡翠收束微闪并通知顶沿舞台欢呼。
      * @param {Element} chatRoot 对话根容器 [data-native-chat-root]。
      * @returns {void}
      */
     const triggerCompletionPulse = (chatRoot) => {
-      if (disposed || !isThemeBackgroundActive() || !composerConfig.enabled || !composerConfig.completionPulse) {
+      if (disposed || !isThemeBackgroundActive()) {
+        return;
+      }
+      if (composerStage) {
+        composerStage.notifyCompletion(chatRoot);
+      }
+      if (!composerConfig.enabled || !composerConfig.completionPulse) {
         return;
       }
       const cards = chatRoot.querySelectorAll(".native-chat-composer-card");
@@ -952,10 +1169,11 @@ export function buildRuntimeInjectionScript(rawConfig) {
      */
     const spawnCometDust = (x, y, dx, dy) => {
       const dist = Math.hypot(dx, dy);
-      const count = Math.min(4, Math.max(1, Math.round((dist / 14) * fxConfig.intensity)));
+      const rawCount = Math.min(4, Math.max(1, Math.round((dist / 14) * fxConfig.intensity)));
+      const count = perfConfig.lowPowerMode ? Math.max(1, Math.round(rawCount * 0.5)) : rawCount;
       const paletteList = [palette.ring, palette.nebula, palette.emerald, palette.core];
       for (let i = 0; i < count; i++) {
-        if (particles.length >= 140) {
+        if (particles.length >= maxParticles) {
           particles.shift();
         }
         const frac = count > 1 ? i / count : 0.5;
@@ -980,7 +1198,8 @@ export function buildRuntimeInjectionScript(rawConfig) {
      * @returns {void}
      */
     const spawnGravityRipple = (x, y) => {
-      if (ripples.length >= 16) {
+      const maxRipples = perfConfig.lowPowerMode ? 8 : 16;
+      if (ripples.length >= maxRipples) {
         ripples.shift();
       }
       ripples.push({
@@ -992,10 +1211,10 @@ export function buildRuntimeInjectionScript(rawConfig) {
       });
 
       // 若彗星粒子未关闭，附带一圈微弱爆发星尘增强引力反馈
-      const sparkCount = Math.round(7 * fxConfig.intensity);
+      const sparkCount = Math.round((perfConfig.lowPowerMode ? 4 : 7) * fxConfig.intensity);
       const colors = [palette.ring, palette.core, palette.nebula];
       for (let i = 0; i < sparkCount; i++) {
-        if (particles.length >= 140) {
+        if (particles.length >= maxParticles) {
           particles.shift();
         }
         const angle = (Math.PI * 2 * i) / Math.max(1, sparkCount) + (Math.random() - 0.5) * 0.3;
@@ -1195,9 +1414,9 @@ export function buildRuntimeInjectionScript(rawConfig) {
         }
       }
 
-      // 空闲 3.5 秒且所有尾迹/涟漪/视差均静止后自动停帧省 CPU，光标再动时瞬时唤醒
+      // 正常模式空闲 3.5 秒后停帧省 CPU；低功耗模式在所有尾迹/涟漪/视差结束瞬间立即彻底停帧（停止星座漂移）
       const idleElapsed = now - pointer.lastActivityTs;
-      if (needsNextFrame || (fxConfig.constellation && idleElapsed < 3500)) {
+      if (needsNextFrame || (fxConfig.constellation && !perfConfig.lowPowerMode && idleElapsed < 3500)) {
         rafId = window.requestAnimationFrame(renderFrame);
       }
     };
@@ -1341,6 +1560,9 @@ export function buildRuntimeInjectionScript(rawConfig) {
           sparkRafId = window.requestAnimationFrame(renderSparkFrame);
         }
       }
+      if (composerStage) {
+        composerStage.sync();
+      }
     };
 
     /**
@@ -1355,6 +1577,13 @@ export function buildRuntimeInjectionScript(rawConfig) {
       syncBackgroundVideos();
       ensureCanvasMounted();
       ensureSparkCanvasMounted();
+      syncOffscreenBubbles();
+      if (composerStage) {
+        composerStage.sync();
+      }
+      if (hooks && typeof hooks.onThemeSync === "function") {
+        hooks.onThemeSync();
+      }
       if (!isThemeBackgroundActive()) {
         clearAllComposerStates();
       }
@@ -1368,7 +1597,7 @@ export function buildRuntimeInjectionScript(rawConfig) {
     };
 
     /**
-     * 彻底卸载当前运行时实例，释放全部事件监听、RAF、Observer、Canvas、输入框状态与视频方法覆写。
+     * 彻底卸载当前运行时实例，释放全部事件监听、RAF、Observer、Canvas、离屏观测器、顶沿舞台、输入框状态与视频方法覆写。
      * @returns {void}
      */
     const dispose = () => {
@@ -1384,6 +1613,20 @@ export function buildRuntimeInjectionScript(rawConfig) {
         window.cancelAnimationFrame(sparkRafId);
         sparkRafId = null;
       }
+      if (composerStage) {
+        composerStage.dispose();
+        composerStage = null;
+      }
+      if (bubbleIntersectionObserver) {
+        bubbleIntersectionObserver.disconnect();
+        bubbleIntersectionObserver = null;
+      }
+      if (bubbleMutationObserver) {
+        bubbleMutationObserver.disconnect();
+        bubbleMutationObserver = null;
+      }
+      observedBubbles.clear();
+      clearOffscreenBubbleAttrs();
       if (rootObserver) {
         rootObserver.disconnect();
         rootObserver = null;
@@ -1426,9 +1669,18 @@ export function buildRuntimeInjectionScript(rawConfig) {
       trailPoints.length = 0;
       typingSparks.length = 0;
 
-      if (window[GLOBAL_KEY] === runtimeController) {
-        delete window[GLOBAL_KEY];
+      if (window[RUNTIME_KEY] === runtimeController) {
+        delete window[RUNTIME_KEY];
       }
+    };
+
+    /**
+     * 仅更新非运行时敏感字段快照（例如拖动全局透度/模糊滑块时零闪烁同步状态）。
+     * @param {Record<string, unknown>} nextConfig 最新完整配置对象。
+     * @returns {void}
+     */
+    const updateConfigSnapshot = (nextConfig) => {
+      currentConfigSnapshot = nextConfig;
     };
 
     /**
@@ -1437,16 +1689,29 @@ export function buildRuntimeInjectionScript(rawConfig) {
      */
     const getState = () => {
       const videos = Array.from(managedVideos.keys());
+      const meta = hooks && typeof hooks.getControllerMeta === "function" ? hooks.getControllerMeta() : {};
       return {
         disposed,
         themeBackgroundActive: isThemeBackgroundActive(),
         backgroundAnimationMode: animMode,
         mouseEffects: { ...fxConfig },
         composerStyle: { ...composerConfig },
+        composerTopWidget: { ...topWidgetConfig },
+        performance: { ...perfConfig },
+        visualPolish: { ...currentConfigSnapshot.visualPolish },
+        controlPanel: { ...currentConfigSnapshot.controlPanel },
+        composerStage: composerStage ? composerStage.getState() : null,
+        effectiveDpr: getEffectiveDpr(),
         canvasMounted: Boolean(canvasEl && canvasEl.isConnected),
         canvasZIndex: canvasEl ? canvasEl.style.zIndex : null,
+        canvasPhysicalWidth: canvasEl ? canvasEl.width : 0,
+        canvasPhysicalHeight: canvasEl ? canvasEl.height : 0,
         sparkCanvasMounted: Boolean(sparkCanvasEl && sparkCanvasEl.isConnected),
         sparkCanvasZIndex: sparkCanvasEl ? sparkCanvasEl.style.zIndex : null,
+        sparkCanvasPhysicalWidth: sparkCanvasEl ? sparkCanvasEl.width : 0,
+        sparkCanvasPhysicalHeight: sparkCanvasEl ? sparkCanvasEl.height : 0,
+        observedBubbleCount: observedBubbles.size,
+        pausedOffscreenBubbleCount: document.querySelectorAll('[data-native-chat-user-bubble][data-cosmic-offscreen="true"]').length,
         managedVideoCount: videos.length,
         anyVideoPlaying: videos.some((v) => !v.paused),
         particleCount: particles.length,
@@ -1456,15 +1721,17 @@ export function buildRuntimeInjectionScript(rawConfig) {
         activeTypingComposers: document.querySelectorAll('[data-cosmic-typing="true"]').length,
         activeCompletedComposers: document.querySelectorAll('[data-cosmic-completed="true"]').length,
         parallax: { ...parallaxState },
+        ...meta,
       };
     };
 
     const runtimeController = {
-      version: 2,
-      config: CONFIG,
+      version: 4,
+      config: currentConfigSnapshot,
       dispose,
       getState,
       syncAll,
+      updateConfigSnapshot,
     };
 
     const startRuntime = () => {
@@ -1483,12 +1750,31 @@ export function buildRuntimeInjectionScript(rawConfig) {
       window.addEventListener("resize", onResize, { passive: true });
       document.addEventListener("visibilitychange", onVisibilityChange, { passive: true });
 
-      // 捕获阶段被动监听输入，同时兼容 ProseMirror 富文本编辑器与原生 textarea
-      if (composerConfig.enabled && (composerConfig.typingEffect || composerConfig.typingSparks)) {
+      // 捕获阶段被动监听输入，同时兼容 ProseMirror 富文本编辑器、原生 textarea 与顶沿舞台联动
+      const needTypingListener =
+        (composerConfig.enabled && (composerConfig.typingEffect || composerConfig.typingSparks)) ||
+        hasTopWidget;
+      if (needTypingListener) {
         document.addEventListener("input", onComposerInput, { capture: true, passive: true });
         document.addEventListener("compositionupdate", onComposerInput, { capture: true, passive: true });
         document.addEventListener("keydown", onComposerKeyDown, { capture: true, passive: true });
       }
+
+      // 创建输入框上沿独立动态舞台（pet / comet / waveform / none）
+      composerStage = createComposerTopStage({
+        stageId: BOOTSTRAP.stageId,
+        widgetConfig: topWidgetConfig,
+        thinkingTheme: composerConfig.thinkingTheme,
+        thinkingPalettes: THINKING_SPARK_PALETTES,
+        composerSelector: COMPOSER_SELECTOR,
+        isThemeBackgroundActive,
+        getPalette: () => palette,
+        rgbaStr,
+        getEffectiveDpr,
+        initialBubbleText: hooks ? hooks.initialBubbleText : null,
+        onCycleMode: hooks ? hooks.onCycleMode : null,
+        spawnCelebrationSparks: (x, y, composerEl) => spawnTypingSparks(x, y, composerEl),
+      });
 
       // 监听主题切换与背景视频节点动态重建
       rootObserver = new MutationObserver(() => syncAll());
@@ -1505,8 +1791,31 @@ export function buildRuntimeInjectionScript(rawConfig) {
         });
         bodyObserver.observe(document.body, { childList: true });
 
-        // 精准监听 [data-native-chat-root] 的思考态属性：仅在 "true" -> "false" 时触发翡翠收束微闪
-        if (composerConfig.enabled && composerConfig.completionPulse) {
+        // 精准监听对话流中新插入/移除的用户消息气泡，自动纳入离屏动画暂停观测
+        if (perfConfig.pauseOffscreenBubbles) {
+          bubbleMutationObserver = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+              if (m.type !== "childList") {
+                continue;
+              }
+              const scanNodes = [...m.addedNodes, ...m.removedNodes];
+              for (const node of scanNodes) {
+                if (
+                  node instanceof Element &&
+                  (node.matches(USER_BUBBLE_SELECTOR) || node.querySelector(USER_BUBBLE_SELECTOR))
+                ) {
+                  scheduleOffscreenBubbleSync();
+                  return;
+                }
+              }
+            }
+          });
+          bubbleMutationObserver.observe(document.body, { childList: true, subtree: true });
+        }
+
+        // 精准监听 [data-native-chat-root] 的思考态属性：在 "true" -> "false" 时触发翡翠微闪与舞台欢呼
+        const needCompletionObserver = (composerConfig.enabled && composerConfig.completionPulse) || hasTopWidget;
+        if (needCompletionObserver) {
           chatWorkingObserver = new MutationObserver((mutations) => {
             for (const m of mutations) {
               if (
@@ -1532,13 +1841,230 @@ export function buildRuntimeInjectionScript(rawConfig) {
       syncAll();
     };
 
-    window[GLOBAL_KEY] = runtimeController;
     if (document.body) {
       startRuntime();
     } else {
       document.addEventListener("DOMContentLoaded", startRuntime, { once: true });
     }
 
-    return runtimeController.getState();
+    return runtimeController;
+  };
+
+    // ==================== 统一实时配置控制器（window.__orcaCosmicController） ====================
+    const BASE_CONFIG = normalizeCosmicConfig(BOOTSTRAP.baseConfig);
+    const BASE_CONFIG_HASH = computeConfigHash(BASE_CONFIG);
+    let activeConfig = BASE_CONFIG;
+    let liveOverridesActive = false;
+    let controllerDisposed = false;
+    let activeRuntime = null;
+    let controlPanel = null;
+
+    // 启动时读取 localStorage 实时覆盖，并按 baseConfigHash 防冲突：
+    // 若用户修改了 config.json 并重新注入，hash 变化则自动作废旧缓存并以新文件为准
+    try {
+      const rawSaved = window.localStorage.getItem(LIVE_OVERRIDES_STORAGE_KEY);
+      if (rawSaved) {
+        const parsed = JSON.parse(rawSaved);
+        if (parsed && parsed.baseConfigHash === BASE_CONFIG_HASH && parsed.config) {
+          activeConfig = normalizeCosmicConfig(parsed.config);
+          liveOverridesActive = true;
+        } else {
+          window.localStorage.removeItem(LIVE_OVERRIDES_STORAGE_KEY);
+        }
+      }
+    } catch {
+      // 忽略受限环境或损坏缓存
+    }
+
+    // 立即同步样式表（确保恢复实时覆盖后首帧 CSS 即为最新状态）
+    applyStyleCss(activeConfig);
+
+    /**
+     * 向 localStorage 写入或清理实时调参覆盖记录。
+     * @param {Record<string, unknown> | null} configToSave 待持久化配置，传 null 表示清除。
+     * @returns {void}
+     */
+    const persistLiveOverrides = (configToSave) => {
+      try {
+        if (!configToSave) {
+          window.localStorage.removeItem(LIVE_OVERRIDES_STORAGE_KEY);
+          return;
+        }
+        window.localStorage.setItem(
+          LIVE_OVERRIDES_STORAGE_KEY,
+          JSON.stringify({
+            baseConfigHash: BASE_CONFIG_HASH,
+            config: configToSave,
+            updatedAt: Date.now(),
+          })
+        );
+      } catch {
+        // 忽略隐私模式或配额限制导致的写入异常
+      }
+    };
+
+    /**
+     * 返回控制器附加元数据，汇总并入运行时诊断快照。
+     * @returns {Record<string, unknown>} 控制器状态元数据。
+     */
+    const getControllerMeta = () => ({
+      baseConfigHash: BASE_CONFIG_HASH,
+      hasLiveOverrides: liveOverridesActive,
+      controlPanelState: controlPanel ? controlPanel.getState() : null,
+    });
+
+    /**
+     * 挂载（或重建）当前生效配置对应的运行时单例。
+     * @param {Record<string, unknown>} cfg 生效配置。
+     * @param {string | null} [initialBubbleText] 模式切换彩蛋携带的首帧微泡提示文本。
+     * @returns {Record<string, unknown>} 新运行时单例。
+     */
+    const mountRuntime = (cfg, initialBubbleText = null) => {
+      if (activeRuntime && typeof activeRuntime.dispose === "function") {
+        activeRuntime.dispose();
+      }
+      activeRuntime = createCosmicRuntimeInstance(cfg, {
+        initialBubbleText,
+        onCycleMode: (nextMode, labelText) => {
+          applyConfig(
+            {
+              ...activeConfig,
+              composerTopWidget: {
+                ...activeConfig.composerTopWidget,
+                mode: nextMode,
+              },
+            },
+            { persist: true, forceReloadRuntime: true, initialBubbleText: labelText }
+          );
+        },
+        onThemeSync: () => {
+          if (controlPanel) {
+            controlPanel.syncTheme();
+          }
+        },
+        getControllerMeta,
+      });
+      window[RUNTIME_KEY] = activeRuntime;
+      return activeRuntime;
+    };
+
+    /**
+     * 实时热应用新配置（<5ms 更新样式；仅运行时敏感字段变化时热重建 Canvas/舞台，拖动滑块零闪烁）。
+     * @param {Record<string, unknown>} nextRawConfig 新配置对象。
+     * @param {{ persist?: boolean, forceReloadRuntime?: boolean, initialBubbleText?: string | null }} [options] 应用选项。
+     * @returns {Record<string, unknown>} 最新运行时诊断快照。
+     */
+    const applyConfig = (nextRawConfig, options = {}) => {
+      if (controllerDisposed) {
+        return null;
+      }
+      const prevConfig = activeConfig;
+      const nextConfig = normalizeCosmicConfig(nextRawConfig);
+      activeConfig = nextConfig;
+
+      if (options.persist !== false) {
+        liveOverridesActive = true;
+        persistLiveOverrides(activeConfig);
+      }
+
+      applyStyleCss(activeConfig);
+
+      const needReload =
+        Boolean(options.forceReloadRuntime) ||
+        Boolean(options.initialBubbleText) ||
+        !activeRuntime ||
+        getRuntimeSliceSignature(prevConfig) !== getRuntimeSliceSignature(activeConfig);
+
+      if (needReload) {
+        mountRuntime(activeConfig, options.initialBubbleText || null);
+      } else {
+        activeRuntime.updateConfigSnapshot(activeConfig);
+      }
+
+      if (controlPanel) {
+        controlPanel.syncFromConfig(activeConfig);
+      }
+      return activeRuntime.getState();
+    };
+
+    /**
+     * 一键应用内置场景预设（full / minimal / powersave）并实时热生效。
+     * @param {string} presetId 预设标识。
+     * @returns {Record<string, unknown>} 最新运行时诊断快照。
+     */
+    const applyPreset = (presetId) => applyConfig(applyCosmicPreset(activeConfig, presetId), { persist: true });
+
+    /**
+     * 清除本地实时调参覆盖，恢复为本次注入时 config.json 的文件配置。
+     * @returns {Record<string, unknown>} 最新运行时诊断快照。
+     */
+    const resetToFileConfig = () => {
+      liveOverridesActive = false;
+      persistLiveOverrides(null);
+      return applyConfig(BASE_CONFIG, { persist: false, forceReloadRuntime: true });
+    };
+
+    /**
+     * 导出当前生效配置的完整中文注释 JSONC 文本，便于一键复制同步回 config.json。
+     * @returns {string} JSONC 文本。
+     */
+    const exportJsonc = () => formatCosmicConfigWithComments(activeConfig);
+
+    /**
+     * 彻底销毁控制器、实时调参浮窗与当前运行时实例。
+     * @returns {void}
+     */
+    const disposeController = () => {
+      if (controllerDisposed) {
+        return;
+      }
+      controllerDisposed = true;
+      if (controlPanel) {
+        controlPanel.dispose();
+        controlPanel = null;
+      }
+      if (activeRuntime) {
+        activeRuntime.dispose();
+        activeRuntime = null;
+      }
+      if (window[CONTROLLER_KEY] === controllerApi) {
+        delete window[CONTROLLER_KEY];
+      }
+    };
+
+    controlPanel = createCosmicControlPanel({
+      panelId: BOOTSTRAP.panelId,
+      triggerId: BOOTSTRAP.triggerId,
+      styleId: BOOTSTRAP.panelStyleId,
+      isThemeBackgroundActive,
+      getConfig: () => activeConfig,
+      hasLiveOverrides: () => liveOverridesActive,
+      onApplyConfig: (nextCfg, opts) => applyConfig(nextCfg, opts),
+      onApplyPreset: (presetId) => applyPreset(presetId),
+      onResetToFile: () => resetToFileConfig(),
+      onExportJsonc: () => exportJsonc(),
+    });
+
+    mountRuntime(activeConfig, null);
+
+    const controllerApi = {
+      version: 4,
+      applyConfig,
+      applyPreset,
+      resetToFileConfig,
+      exportJsonc,
+      getConfig: () => normalizeCosmicConfig(activeConfig),
+      getBaseConfig: () => normalizeCosmicConfig(BASE_CONFIG),
+      getBaseConfigHash: () => BASE_CONFIG_HASH,
+      hasLiveOverrides: () => liveOverridesActive,
+      openPanel: () => controlPanel && controlPanel.open(),
+      closePanel: () => controlPanel && controlPanel.close(),
+      togglePanel: () => controlPanel && controlPanel.toggle(),
+      getState: () => (activeRuntime ? activeRuntime.getState() : null),
+      dispose: disposeController,
+    };
+
+    window[CONTROLLER_KEY] = controllerApi;
+    return controllerApi.getState();
   })()`;
 }

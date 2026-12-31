@@ -39,14 +39,15 @@ node launcher/buildAppBundle.mjs
 
 This generates a locally ad-hoc signed `/Applications/Orca Cosmic.app` (zero edits to `/Applications/Orca.app`, zero signature breakage, zero resident background process):
 
-- **Full-window transparency**: Extends the animated background across chat, left/right sidebars, App Rail, tab bar, status bar, Settings, Workspace Kanban & Agent Dashboard drawers, rail pages, and Monaco editor.
-- **Aurora glass chat composer**: Frosted glass input with rotating conic-gradient aurora border, typing energy boost + bottom pulse rail + caret stardust sparks, three selectable AI thinking themes (`deepspace` / `nebula` / `emerald`), and an emerald completion flash.
-- **Interactive background mouse effects**: Comet stardust trail, cursor constellation net, click gravity ripples, and smooth video parallax — each independently toggleable.
-- **Always-on background video**: Keeps the video wallpaper animating while unfocused (`always` / `visible` / `native`).
+- **Live visual control panel (`Cmd+Shift+G` / `✦` status bar button)**: Real-time frosted-glass control panel with 3 one-click presets (**Full FX** / **Minimal Office** / **Battery Saver**), live sliders and toggles (`<5ms` hot apply), one-click **Copy JSONC Config**, and smart `baseConfigHash` conflict protection.
+- **Full-window transparency & visual polish**: Extends the animated background across chat, Start Page, left/right sidebars, App Rail, top tab bars, status bar, Settings, Workspace Kanban & Agent Dashboard drawers, Bot panels, rail pages, Monaco editor, active sidebar cards, and code blocks — with dedicated light-mode calibration.
+- **Aurora glass composer & dynamic user bubbles**: Frosted glass input with rotating aurora border, typing energy boost + bottom pulse rail + caret stardust sparks, 3 AI thinking themes (`deepspace` / `nebula` / `emerald`), and an emerald completion flash; user message bubbles feature frosted aurora glass, slow rotating borders, enter sweep, and hover shimmer.
+- **Composer top stage (3 modes + easter eggs)**: Switch between **`pet`** (auto-loads your active Orca pet sprite with walk/run/wait/wave/jump states & status bubbles; pairs great with [orca-violet-live-pet](https://github.com/lgz987031/orca-violet-live-pet)), **`comet`** (orbiting stardust probe), and **`waveform`** (reactive audio-like stardust waves). Double-click the top stage to cycle modes live.
+- **Interactive mouse FX & GPU optimization**: Independent toggles for comet trail, constellation net, gravity ripples, and video parallax; always-on video playback (`always` / `visible` / `native`); `maxDpr` cap, offscreen bubble animation pausing via `IntersectionObserver`, and low-power mode.
 
-#### Customize (`~/.config/orca-cosmic/config.json`)
+#### Customize (`Cmd+Shift+G` or `~/.config/orca-cosmic/config.json`)
 
-The launcher creates `~/.config/orca-cosmic/config.json` with inline JSONC (`//` and `/* ... */`) comments. Edit any value or toggle and **double-click `/Applications/Orca Cosmic.app` again** to hot-reload styles and effects without restarting Orca.
+Press **`Cmd+Shift+G`** (or click **`✦`** on the bottom status bar) to tune everything live in Orca, or edit `~/.config/orca-cosmic/config.json` (JSONC with `//` and `/* ... */` comments) and **double-click `/Applications/Orca Cosmic.app` again** to hot-reload without restarting Orca.
 
 ```jsonc
 {
@@ -68,6 +69,26 @@ The launcher creates `~/.config/orca-cosmic/config.json` with inline JSONC (`//`
     "thinkingTheme": "deepspace",   // "deepspace" | "nebula" | "emerald"
     "completionPulse": true         // 0.85s emerald flash on response completion
   },
+  "userMessageStyle": {
+    "enabled": true,                // Enable aurora glass styling on user message bubbles
+    "opacity": 0.24,                // User bubble glass opacity (0~1)
+    "blurPx": 12,                   // User bubble frosted blur radius in px (0~40)
+    "auroraBorder": true,           // Soft aurora gradient border
+    "animatedBorder": true,         // Slow rotating aurora border on all user bubbles
+    "auroraSpeedSec": 12,           // Aurora border rotation period in seconds (3~60)
+    "enterEffect": true,            // 0.8s lift-in & shimmer sweep on new messages
+    "hoverSweep": true              // Hover starlight sweep & subtle lift
+  },
+  "composerTopWidget": {
+    "mode": "pet",                  // "pet" | "comet" | "waveform" | "none"
+    "size": 52,                     // Pet sprite height in px (32~96)
+    "speed": 1,                     // Patrol/animation speed multiplier (0.3~2.5)
+    "followCaret": true,            // React to caret X while typing
+    "interactive": true,            // Hover wave & click jump on pet
+    "modeCycleEasterEgg": true,     // Double-click top stage to cycle pet/comet/waveform
+    "statusBubbles": true,          // Mini status bubbles on click / thinking / ready
+    "hideNativePet": false          // Hide corner native pet while top-stage pet is active
+  },
   "mouseEffects": {
     "enabled": true,                // Master toggle for background mouse FX
     "cometTrail": true,             // Cursor stardust comet trail
@@ -75,6 +96,19 @@ The launcher creates `~/.config/orca-cosmic/config.json` with inline JSONC (`//`
     "gravityRipple": true,          // Click gravitational-wave ripples
     "parallax": true,               // Subtle background video parallax
     "intensity": 1                  // Visual intensity multiplier (0.2~2)
+  },
+  "performance": {
+    "maxDpr": 1.5,                  // Cap FX canvas pixel ratio (1~2) to save GPU memory
+    "pauseOffscreenBubbles": true,  // Pause offscreen user bubble animations automatically
+    "lowPowerMode": false           // Force dpr=1, fewer particles & lighter blur
+  },
+  "visualPolish": {
+    "translucentActiveCard": true,  // Translucent aurora glass on active sidebar card
+    "translucentCode": true         // Translucent glass on chat code blocks & inline code
+  },
+  "controlPanel": {
+    "enabled": true,                // Enable Cmd+Shift+G live control panel
+    "showTriggerButton": true       // Show ✦ quick trigger button on status bar
   },
   "backgroundAnimationMode": "always" // "always" | "visible" | "native"
 }
@@ -115,16 +149,18 @@ node launcher/buildAppBundle.mjs
 
 构建完成后会生成本地签名的 `/Applications/Orca Cosmic.app`（仅监听本机回环 `127.0.0.1:9229`，注入完毕立即退出、零常驻内存）。
 
-#### 参数自定义（`~/.config/orca-cosmic/config.json`）
+#### 实时调参浮窗与配置（`Cmd+Shift+G` 或 `~/.config/orca-cosmic/config.json`）
 
-首次运行会自动生成带完整中文行尾 `//` 注释的 JSONC 配置文件（支持 `//` 与 `/* ... */` 注释）：
+按 **`Cmd+Shift+G`** 或点击底部状态栏右下角 **`✦`** 星光按钮即可呼出内置可视化调参浮窗（内置 **「全效炫酷 / 极简办公 / 省电模式」** 3 套一键预设、全部分区滑块实时 `<5ms` 生效，支持一键复制带中文注释 JSONC 配置）；也可直接编辑 `~/.config/orca-cosmic/config.json`（支持 `//` 与 `/* ... */` 注释）后再次双击 `/Applications/Orca Cosmic.app` 热刷新：
 
-- **全局透度**：`chatOverlayOpacity`、`sidebarOverlayOpacity`、`pageOverlayOpacity`、`cardOverlayOpacity`、`backdropBlurPx`。
+- **全局透度**：`chatOverlayOpacity`、`sidebarOverlayOpacity`、`pageOverlayOpacity`、`cardOverlayOpacity`、`backdropBlurPx`（完整覆盖新建页、左右侧栏、Bot 面板、设置页、看板/仪表板、二级页与 Monaco 编辑器）。
 - **输入框极光三态动效（`composerStyle`）**：`enabled`、`opacity`、`blurPx`、`auroraSpeedSec`、`typingEffect`（打字充能与底部星轨脉冲）、`typingSparks`（光标微光星尘火花）、`thinkingEffect`（AI 思考态双向流光与扫描光丝）、`thinkingTheme`（`"deepspace"` 深空青紫 / `"nebula"` 星云紫金 / `"emerald"` 翡翠绿）、`completionPulse`（答完 0.85s 翡翠收束微闪）。
+- **用户消息气泡动态效果（`userMessageStyle`）**：`enabled`、`opacity`（默认 `0.24`）、`blurPx`（默认 `12`）、`auroraBorder`、`animatedBorder`（全部气泡极光描边缓动）、`auroraSpeedSec`（旋转周期，默认 `12` 秒）、`enterEffect`（新消息 0.8s 轻浮入 + 斜向扫光）、`hoverSweep`（悬停星光斜扫与轻微上浮）。
+- **输入框上沿动态舞台（`composerTopWidget`）**：`mode`（`"pet"` 宠物巡游 / `"comet"` 星际彗星光球 / `"waveform"` 星尘声波光带 / `"none"` 关闭）、`size`（宠物尺寸 `32~96px`）、`speed`（速度倍率 `0.3~2.5`）、`followCaret`（打字光标跟随/波峰响应）、`interactive`（悬停挥手与点击跳跃互动）、`modeCycleEasterEgg`（双击舞台循环切 `pet → comet → waveform` 彩蛋）、`statusBubbles`（点击/思考/答完极简状态微泡）、`hideNativePet`（开启上沿宠物时可选自动隐藏角落原生宠物；推荐搭配 [orca-violet-live-pet](https://github.com/lgz987031/orca-violet-live-pet) 宠物模型）。
 - **鼠标背景交互（`mouseEffects`）**：`enabled`、`cometTrail`（彗星尾迹）、`constellation`（星座连线）、`gravityRipple`（点击引力波）、`parallax`（背景微视差）、`intensity`（强度 `0.2~2`）。
+- **GPU 性能与续航（`performance`）**：`maxDpr`（默认 `1.5`，大幅降低 Retina 显存开销）、`pauseOffscreenBubbles`（滚出视口的历史气泡自动暂停动画）、`lowPowerMode`（低功耗省电模式）。
+- **视觉细节与浮窗（`visualPolish` / `controlPanel`）**：`translucentActiveCard`（左侧栏选中卡透光玻璃）、`translucentCode`（AI 回复代码块与行内代码透光玻璃）、浅色模式专项精校，以及 `controlPanel.enabled` / `showTriggerButton`。
 - **失焦播放策略（`backgroundAnimationMode`）**：`"always"`（始终不暂停）、`"visible"`（窗口可见时播、最小化暂停）、`"native"`（原生失焦暂停）。
-
-修改任意数值或开关后，**直接再次双击 `/Applications/Orca Cosmic.app`** 即可热刷新当前窗口，无需重启 Orca。
 
 ## 校验与测试 / Validation & Tests
 

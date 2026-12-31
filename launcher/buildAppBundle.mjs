@@ -16,8 +16,11 @@ const PROJECT_DIR = path.dirname(LAUNCHER_DIR);
 const DEFAULT_APP_DEST = "/Applications/Orca Cosmic.app";
 
 const RUNTIME_MODULES = [
+  "cosmicConfigCore.mjs",
   "cosmicConfig.mjs",
   "fullbleedCss.mjs",
+  "composerTopStageScript.mjs",
+  "cosmicControlPanelScript.mjs",
   "cosmicRuntimeScript.mjs",
   "cdpInjector.mjs",
   "orcaCosmicLauncher.mjs",
